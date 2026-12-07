@@ -1101,20 +1101,50 @@
     }
   }
 
+  async function showDeviceNotification(title, body) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+    const options = {
+      body,
+      icon: './icon.svg',
+      badge: './icon.svg',
+      vibrate: state.settings?.vibrationEnabled ? [260, 120, 260] : undefined,
+      renotify: true,
+      tag: 'goldencare-alert'
+    };
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        if (reg && typeof reg.showNotification === 'function') {
+          await reg.showNotification(title, options);
+          return true;
+        }
+      }
+    } catch {
+    }
+    try {
+      new Notification(title, options);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function triggerSampleAlert(patient) {
     playAlertTone();
     vibrateDevice();
     if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(`Goldencare Reminder: ${patient.patientName}`, {
-        body: 'Sample medicine alert — Time for your scheduled dose.'
-      });
+      showDeviceNotification(
+        `Goldencare Reminder: ${patient.patientName}`,
+        'Sample medicine alert — Time for your scheduled dose.'
+      );
       showToast('Test notification + sound alert sent');
     } else if ('Notification' in window && Notification.permission !== 'denied') {
       Notification.requestPermission().then((perm) => {
         if (perm === 'granted') {
-          new Notification(`Goldencare Reminder: ${patient.patientName}`, {
-            body: 'Notifications are now enabled for Goldencare.'
-          });
+          showDeviceNotification(
+            `Goldencare Reminder: ${patient.patientName}`,
+            'Notifications are now enabled for Goldencare.'
+          );
         }
         renderAll();
       });
@@ -1509,9 +1539,10 @@
               playAlertTone();
               vibrateDevice();
               if (notifGranted) {
-                new Notification(`Goldencare: ${pat.patientName}`, {
-                  body: `Time for ${med.name} (${med.dosage}) — ${med.mealRelation}`
-                });
+                showDeviceNotification(
+                  `Goldencare: ${pat.patientName}`,
+                  `Time for ${med.name} (${med.dosage}) — ${med.mealRelation}`
+                );
               }
             }
           }
@@ -1540,7 +1571,7 @@
             playAlertTone();
             vibrateDevice();
             if (notifGranted) {
-              new Notification(`Missed Dose: ${pat.patientName}`, { body: msg });
+              showDeviceNotification(`Missed Dose: ${pat.patientName}`, msg);
             }
             if (primary) {
               sendWebhookAlert({

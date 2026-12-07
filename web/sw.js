@@ -1,4 +1,4 @@
-const CACHE_NAME = 'goldencare-web-v2';
+const CACHE_NAME = 'goldencare-web-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -37,5 +37,17 @@ self.addEventListener('fetch', (event) => {
         return response;
       }).catch(() => caches.match('./index.html'))
     )
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      if (clients.length > 0) {
+        return clients[0].focus();
+      }
+      return self.clients.openWindow('./');
+    })
   );
 });
