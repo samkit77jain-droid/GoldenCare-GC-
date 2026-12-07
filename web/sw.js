@@ -1,4 +1,4 @@
-const CACHE_NAME = 'goldencare-web-v1';
+const CACHE_NAME = 'goldencare-web-v2';
 const ASSETS = [
   './',
   './index.html',

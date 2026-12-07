@@ -12,7 +12,7 @@
   const COPY = {
     en: {
       subtitle: 'Medication & Caretaker Companion',
-      nav: { today: 'Today', medicines: 'Medicines', caretakers: 'Caretakers', patients: 'Patients' },
+      nav: { today: 'Today', medicines: 'Medicines', caretakers: 'Caretakers', patients: 'Patients', settings: 'Settings' },
       hello: (n) => `Hello, ${n}`,
       taken: 'Taken',
       missed: 'Missed',
@@ -25,14 +25,15 @@
       addMedicine: '+ Add Medicine',
       addCaretaker: '+ Add Caretaker',
       addPatient: '+ Add Patient',
+      testAlert: 'Test Alert',
       emptyMeds: 'No medicines added for this patient yet.',
       emptyToday: 'No scheduled doses for this day.',
       emptyCaretakers: 'Add a family member or caretaker for missed-dose alerts.',
-      browserNote: 'Web reminders work while this page is open. SMS & Call buttons open your phone app with the alert pre-filled.'
+      browserNote: 'Web reminders & sound alarms run while this page is open. SMS & Call buttons open your phone app pre-filled (or use an HTTPS Webhook in Settings).'
     },
     hi: {
       subtitle: 'दवाई और केयरटेकर साथी',
-      nav: { today: 'आज की खुराक', medicines: 'दवाइयाँ', caretakers: 'केयरटेकर', patients: 'मरीज़' },
+      nav: { today: 'आज की खुराक', medicines: 'दवाइयाँ', caretakers: 'केयरटेकर', patients: 'मरीज़', settings: 'सेटिंग्स' },
       hello: (n) => `नमस्ते, ${n}`,
       taken: 'ली गई',
       missed: 'मिस हुई',
@@ -45,10 +46,11 @@
       addMedicine: '+ नई दवाई जोड़ें',
       addCaretaker: '+ केयरटेकर जोड़ें',
       addPatient: '+ मरीज़ जोड़ें',
+      testAlert: 'अलर्ट टेस्ट',
       emptyMeds: 'इस मरीज़ के लिए अभी कोई दवाई नहीं जुड़ी है।',
       emptyToday: 'इस दिन के लिए कोई दवाई निर्धारित नहीं है।',
       emptyCaretakers: 'मिस डोज़ अलर्ट के लिए परिवार के सदस्य या केयरटेकर को जोड़ें।',
-      browserNote: 'वेब रिमाइंडर पेज खुले रहने पर काम करते हैं। SMS और कॉल बटन आपके फोन में संदेश तैयार कर देते हैं।'
+      browserNote: 'वेब रिमाइंडर और साउंड अलार्म पेज खुले रहने पर काम करते हैं। SMS और कॉल बटन आपके फोन में संदेश तैयार कर देते हैं।'
     }
   };
 
@@ -84,8 +86,40 @@
       ],
       medications: [],
       caretakers: [],
-      doseLogs: {}
+      doseLogs: {},
+      settings: {
+        soundEnabled: true,
+        vibrationEnabled: true,
+        autoWatchEnabled: true,
+        autoPromptEscalation: true,
+        webhookUrl: ''
+      }
     };
+  }
+
+  function sanitizeWebhookUrl(raw) {
+    const s = String(raw ?? '').trim();
+    if (!s) return '';
+    try {
+      const u = new URL(s);
+      if (u.protocol !== 'https:') return '';
+      const host = u.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host.endsWith('.local') ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+        /^169\.254\./.test(host)
+      ) {
+        return '';
+      }
+      return u.toString().slice(0, 500);
+    } catch {
+      return '';
+    }
   }
 
   function sanitizeId(raw, prefix) {
@@ -190,7 +224,16 @@
       ? parsed.selectedDateKey
       : toDateKey(new Date());
 
-    return { selectedPatientId, selectedDateKey, patients, medications, caretakers, doseLogs };
+    const rawSettings = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
+    const settings = {
+      soundEnabled: rawSettings.soundEnabled !== false,
+      vibrationEnabled: rawSettings.vibrationEnabled !== false,
+      autoWatchEnabled: rawSettings.autoWatchEnabled !== false,
+      autoPromptEscalation: rawSettings.autoPromptEscalation !== false,
+      webhookUrl: sanitizeWebhookUrl(rawSettings.webhookUrl)
+    };
+
+    return { selectedPatientId, selectedDateKey, patients, medications, caretakers, doseLogs, settings };
   }
 
   function loadState() {
@@ -365,7 +408,10 @@
             <h2 class="hero-title">${escapeHtml(c.hello(patient.patientName))}</h2>
             <div class="muted">${escapeHtml(patient.conditionName || 'Daily Medication Plan')}${patient.doctorName ? ' • Dr. ' + escapeHtml(patient.doctorName) : ''}</div>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="heroAddMedBtn">${escapeHtml(c.addMedicine)}</button>
+          <div class="dose-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="heroTestAlertBtn">${escapeHtml(c.testAlert)}</button>
+            <button type="button" class="btn btn-primary btn-sm" id="heroAddMedBtn">${escapeHtml(c.addMedicine)}</button>
+          </div>
         </div>
         <div class="stats-grid">
           <div class="stat-box">
@@ -618,6 +664,136 @@
       </div>
     `;
     return html;
+  }
+
+  function renderSettings(patient, c) {
+    const s = state.settings || defaultState().settings;
+    const notifSupported = 'Notification' in window;
+    const notifPerm = notifSupported ? Notification.permission : 'unsupported';
+    const permBadge =
+      notifPerm === 'granted'
+        ? '<span class="badge badge-taken">Allowed</span>'
+        : notifPerm === 'denied'
+          ? '<span class="badge badge-missed">Blocked in Browser</span>'
+          : '<span class="badge badge-due">Not Enabled</span>';
+    const graceOptions = [1, 5, 10, 15, 30, 60];
+    const samplePreview = formatSms(
+      patient.customSmsTemplate,
+      patient.patientName,
+      'Metformin',
+      '500 mg',
+      '08:00'
+    );
+
+    return `
+      <div class="section-header">
+        <h2 class="section-title">${escapeHtml(c.nav.settings)} &amp; Alert Services</h2>
+      </div>
+
+      <div class="card">
+        <div class="dose-top" style="margin-bottom:10px">
+          <div>
+            <h3 class="section-title">1. Notifications &amp; Sound Alarm</h3>
+            <div class="muted">Alerts trigger with sound and vibration while Goldencare Web is open.</div>
+          </div>
+          ${permBadge}
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">Browser Dose Notifications</div>
+            <div class="muted">Shows pop-up reminder alerts for scheduled medicines.</div>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" id="settingsTestNotifBtn">
+            ${notifPerm === 'granted' ? 'Test Notification' : 'Enable & Test'}
+          </button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">Sound Chime on Alert</div>
+            <div class="muted">Plays an audible chime when a dose or missed alert triggers.</div>
+          </div>
+          <input type="checkbox" class="switch-input" id="settingSoundToggle" ${s.soundEnabled ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">Phone Vibration</div>
+            <div class="muted">Vibrates supported phones when an alert fires.</div>
+          </div>
+          <input type="checkbox" class="switch-input" id="settingVibrateToggle" ${s.vibrationEnabled ? 'checked' : ''} />
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="section-title" style="margin-bottom:6px">2. Automatic Missed-Dose &amp; SMS / Call Service</h3>
+        <div class="banner banner-info" style="margin:10px 0">
+          <span>Browsers block silent background SMS &amp; auto-dialing for phone security. Enable the watcher below for automatic alerts + 1-tap SMS/Call, connect an optional HTTPS Webhook for hands-free SMS/Call, or use the <strong>Goldencare Android APK</strong> for direct phone SMS &amp; background alarms.</span>
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">Auto-Detect Missed Doses</div>
+            <div class="muted">Checks schedules every 15s while open and alerts after grace period.</div>
+          </div>
+          <input type="checkbox" class="switch-input" id="settingAutoWatchToggle" ${s.autoWatchEnabled ? 'checked' : ''} />
+        </div>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">Auto-Open Caretaker SMS / Call Prompt</div>
+            <div class="muted">Automatically displays 1-tap Call &amp; Send SMS buttons when missed.</div>
+          </div>
+          <input type="checkbox" class="switch-input" id="settingAutoPromptToggle" ${s.autoPromptEscalation ? 'checked' : ''} />
+        </div>
+
+        <div class="form-group" style="margin-top:12px">
+          <label>Grace Period Before Escalation</label>
+          <div class="chip-row">
+            ${graceOptions
+              .map(
+                (m) =>
+                  `<button type="button" class="chip-btn ${Number(patient.gracePeriodMinutes) === m ? 'active' : ''}" data-grace-min="${m}">${m}m</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="settingsSmsTemplate">SMS Alert Template ({patient}, {medicine}, {dosage}, {time})</label>
+          <textarea id="settingsSmsTemplate" rows="3" class="form-control">${escapeHtml(patient.customSmsTemplate || DEFAULT_SMS_TEMPLATE)}</textarea>
+          <div class="muted" style="margin-top:4px">Preview: ${escapeHtml(samplePreview)}</div>
+        </div>
+
+        <div class="form-group">
+          <label for="settingsWebhookUrl">Optional Hands-Free Alert Webhook URL (HTTPS only — Zapier / Make / n8n / Apps Script)</label>
+          <input id="settingsWebhookUrl" type="url" class="form-control" value="${escapeHtml(s.webhookUrl || '')}" placeholder="https://hook.make.com/..." />
+        </div>
+
+        <div class="dose-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="settingsSaveRulesBtn">Save Alert Settings</button>
+          <button type="button" class="btn btn-amber btn-sm" id="settingsTestEscalationBtn">Test Missed Alert</button>
+          <button type="button" class="btn btn-outline btn-sm" id="settingsTestWebhookBtn">Test Webhook</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="section-title" style="margin-bottom:10px">3. App Language, Install &amp; Data</h3>
+        <div class="setting-row">
+          <div class="setting-info">
+            <div class="setting-title">Display Language</div>
+            <div class="muted">Switch interface between English and हिन्दी.</div>
+          </div>
+          <div class="chip-row">
+            <button type="button" class="chip-btn ${patient.languageCode !== 'hi' ? 'active' : ''}" data-set-lang="en">English</button>
+            <button type="button" class="chip-btn ${patient.languageCode === 'hi' ? 'active' : ''}" data-set-lang="hi">हिन्दी</button>
+          </div>
+        </div>
+        <div class="dose-actions" style="margin-top:12px">
+          ${deferredInstallPrompt ? `<button type="button" class="btn btn-primary btn-sm" id="settingsInstallPwaBtn">Install App to Home Screen</button>` : ''}
+          <button type="button" class="btn btn-soft btn-sm" id="exportDataBtn">Export JSON Backup</button>
+          <label class="btn btn-outline btn-sm" for="importDataInput" style="cursor:pointer">Import JSON Backup</label>
+          <input id="importDataInput" type="file" accept="application/json" hidden />
+          <button type="button" class="btn btn-danger btn-sm" id="resetAllDataBtn">Reset Data</button>
+        </div>
+      </div>
+    `;
   }
 
   function openModal(html) {
@@ -878,6 +1054,75 @@
     });
   }
 
+  function playAlertTone() {
+    if (!state.settings?.soundEnabled) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const notes = [587.33, 783.99, 880];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + idx * 0.16 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.16 + 0.15);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + idx * 0.16);
+        osc.stop(ctx.currentTime + idx * 0.16 + 0.16);
+      });
+    } catch {
+    }
+  }
+
+  function vibrateDevice() {
+    if (!state.settings?.vibrationEnabled) return;
+    try {
+      if (navigator.vibrate) navigator.vibrate([260, 120, 260]);
+    } catch {
+    }
+  }
+
+  async function sendWebhookAlert(payload) {
+    const url = sanitizeWebhookUrl(state.settings?.webhookUrl);
+    if (!url) return false;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  function triggerSampleAlert(patient) {
+    playAlertTone();
+    vibrateDevice();
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification(`Goldencare Reminder: ${patient.patientName}`, {
+        body: 'Sample medicine alert — Time for your scheduled dose.'
+      });
+      showToast('Test notification + sound alert sent');
+    } else if ('Notification' in window && Notification.permission !== 'denied') {
+      Notification.requestPermission().then((perm) => {
+        if (perm === 'granted') {
+          new Notification(`Goldencare Reminder: ${patient.patientName}`, {
+            body: 'Notifications are now enabled for Goldencare.'
+          });
+        }
+        renderAll();
+      });
+    } else {
+      showToast('Sound & vibration test played');
+    }
+  }
+
   function openEscalationModal(med, timeSlot) {
     const patient = activePatient();
     const caretakers = state.caretakers.filter((ct) => ct.patientId === patient.id);
@@ -899,6 +1144,19 @@
     };
     saveState();
     renderAll();
+    playAlertTone();
+    vibrateDevice();
+    sendWebhookAlert({
+      event: 'missed_dose',
+      patientName: patient.patientName,
+      medicineName: med.name,
+      dosage: med.dosage,
+      scheduledTime: timeSlot,
+      caretakerName: primary.name,
+      caretakerPhone: cleanPhone,
+      message: msg,
+      timestamp: new Date().toISOString()
+    });
 
     openModal(`
       <h2 class="section-title" style="margin-bottom:8px">Alert Caretaker</h2>
@@ -954,6 +1212,9 @@
       const el = document.getElementById(id);
       if (el) el.addEventListener('click', () => openMedModal(null));
     });
+
+    const heroTestBtn = document.getElementById('heroTestAlertBtn');
+    if (heroTestBtn) heroTestBtn.addEventListener('click', () => triggerSampleAlert(patient));
 
     const goRefill = document.getElementById('goMedsRefillBtn');
     if (goRefill) {
@@ -1106,6 +1367,114 @@
         reader.readAsText(file);
       });
     }
+
+    const testNotifBtn = document.getElementById('settingsTestNotifBtn');
+    if (testNotifBtn) testNotifBtn.addEventListener('click', () => triggerSampleAlert(patient));
+
+    const bindSettingSwitch = (id, key) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('change', () => {
+          state.settings = { ...(state.settings || defaultState().settings), [key]: Boolean(el.checked) };
+          saveState();
+          showToast('Setting updated');
+        });
+      }
+    };
+    bindSettingSwitch('settingSoundToggle', 'soundEnabled');
+    bindSettingSwitch('settingVibrateToggle', 'vibrationEnabled');
+    bindSettingSwitch('settingAutoWatchToggle', 'autoWatchEnabled');
+    bindSettingSwitch('settingAutoPromptToggle', 'autoPromptEscalation');
+
+    document.querySelectorAll('[data-grace-min]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mins = Math.min(180, Math.max(1, parseInt(btn.getAttribute('data-grace-min'), 10) || 15));
+        state.patients = state.patients.map((p) => (p.id === patient.id ? { ...p, gracePeriodMinutes: mins } : p));
+        saveState();
+        renderAll();
+        showToast(`Grace period set to ${mins}m`);
+      });
+    });
+
+    document.querySelectorAll('[data-set-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lang = btn.getAttribute('data-set-lang') === 'hi' ? 'hi' : 'en';
+        state.patients = state.patients.map((p) => (p.id === patient.id ? { ...p, languageCode: lang } : p));
+        saveState();
+        renderAll();
+      });
+    });
+
+    const saveRulesBtn = document.getElementById('settingsSaveRulesBtn');
+    if (saveRulesBtn) {
+      saveRulesBtn.addEventListener('click', () => {
+        const tpl = document.getElementById('settingsSmsTemplate').value.trim().slice(0, 300) || DEFAULT_SMS_TEMPLATE;
+        const rawUrl = document.getElementById('settingsWebhookUrl').value.trim();
+        const cleanUrl = sanitizeWebhookUrl(rawUrl);
+        if (rawUrl && !cleanUrl) {
+          showToast('Webhook URL must be a public https:// address');
+          return;
+        }
+        state.patients = state.patients.map((p) => (p.id === patient.id ? { ...p, customSmsTemplate: tpl } : p));
+        state.settings = { ...(state.settings || defaultState().settings), webhookUrl: cleanUrl };
+        saveState();
+        renderAll();
+        showToast('Alert settings saved');
+      });
+    }
+
+    const testEscBtn = document.getElementById('settingsTestEscalationBtn');
+    if (testEscBtn) {
+      testEscBtn.addEventListener('click', () => {
+        const sampleMed = state.medications.find((m) => m.patientId === patient.id && m.active) || {
+          id: 'sample_med',
+          name: 'Metformin',
+          dosage: '500 mg'
+        };
+        openEscalationModal(sampleMed, '08:00');
+      });
+    }
+
+    const testWebhookBtn = document.getElementById('settingsTestWebhookBtn');
+    if (testWebhookBtn) {
+      testWebhookBtn.addEventListener('click', async () => {
+        const rawUrl = document.getElementById('settingsWebhookUrl').value.trim();
+        const cleanUrl = sanitizeWebhookUrl(rawUrl);
+        if (!cleanUrl) {
+          showToast('Enter a valid https:// webhook URL first');
+          return;
+        }
+        state.settings = { ...(state.settings || defaultState().settings), webhookUrl: cleanUrl };
+        saveState();
+        const ok = await sendWebhookAlert({
+          event: 'test_alert',
+          patientName: patient.patientName,
+          message: `Test alert from Goldencare Web for ${patient.patientName}`,
+          timestamp: new Date().toISOString()
+        });
+        showToast(ok ? 'Webhook responded OK' : 'Webhook failed or blocked by CORS');
+      });
+    }
+
+    const settingsInstallBtn = document.getElementById('settingsInstallPwaBtn');
+    if (settingsInstallBtn && deferredInstallPrompt) {
+      settingsInstallBtn.addEventListener('click', async () => {
+        await deferredInstallPrompt.prompt();
+        deferredInstallPrompt = null;
+        renderAll();
+      });
+    }
+
+    const resetBtn = document.getElementById('resetAllDataBtn');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        if (!window.confirm('Clear all Goldencare Web patients, medicines, and logs in this browser?')) return;
+        state = defaultState();
+        saveState();
+        renderAll();
+        showToast('App data reset');
+      });
+    }
   }
 
   function renderAll() {
@@ -1117,28 +1486,80 @@
     if (currentTab === 'today') content.innerHTML = renderToday(patient, c);
     else if (currentTab === 'medicines') content.innerHTML = renderMedicines(patient, c);
     else if (currentTab === 'caretakers') content.innerHTML = renderCaretakers(patient, c);
-    else content.innerHTML = renderPatients(patient, c);
+    else if (currentTab === 'patients') content.innerHTML = renderPatients(patient, c);
+    else content.innerHTML = renderSettings(patient, c);
     attachTabListeners();
   }
 
   function checkForegroundReminder() {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const now = new Date();
     const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const today = toDateKey(now);
     const stamp = `${today}_${hhmm}`;
-    if (lastNotifiedKey === stamp) return;
+    const notifGranted = 'Notification' in window && Notification.permission === 'granted';
 
+    if (lastNotifiedKey !== stamp) {
+      for (const pat of state.patients) {
+        const meds = state.medications.filter((m) => m.patientId === pat.id && m.active);
+        for (const med of meds) {
+          if ((med.scheduleTimes || []).includes(hhmm)) {
+            const log = state.doseLogs[doseLogKey(med.id, today, hhmm)];
+            if (!log) {
+              lastNotifiedKey = stamp;
+              playAlertTone();
+              vibrateDevice();
+              if (notifGranted) {
+                new Notification(`Goldencare: ${pat.patientName}`, {
+                  body: `Time for ${med.name} (${med.dosage}) — ${med.mealRelation}`
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (!state.settings?.autoWatchEnabled) return;
     for (const pat of state.patients) {
       const meds = state.medications.filter((m) => m.patientId === pat.id && m.active);
+      const caretakers = state.caretakers.filter((ct) => ct.patientId === pat.id);
+      const primary = caretakers.find((ct) => ct.primaryContact) || caretakers[0];
       for (const med of meds) {
-        if ((med.scheduleTimes || []).includes(hhmm)) {
-          const log = state.doseLogs[doseLogKey(med.id, today, hhmm)];
-          if (!log) {
-            lastNotifiedKey = stamp;
-            new Notification(`Goldencare: ${pat.patientName}`, {
-              body: `Time for ${med.name} (${med.dosage}) — ${med.mealRelation}`
-            });
+        for (const t of med.scheduleTimes || []) {
+          const key = doseLogKey(med.id, today, t);
+          if (state.doseLogs[key]) continue;
+          if (isPastDueGrace(today, t, pat.gracePeriodMinutes)) {
+            const msg = formatSms(pat.customSmsTemplate, pat.patientName, med.name, med.dosage, t);
+            state.doseLogs[key] = {
+              status: 'MISSED',
+              caretakerNotified: Boolean(primary),
+              caretakerName: primary?.name || '',
+              updatedAt: Date.now()
+            };
+            saveState();
+            playAlertTone();
+            vibrateDevice();
+            if (notifGranted) {
+              new Notification(`Missed Dose: ${pat.patientName}`, { body: msg });
+            }
+            if (primary) {
+              sendWebhookAlert({
+                event: 'missed_dose',
+                patientName: pat.patientName,
+                medicineName: med.name,
+                dosage: med.dosage,
+                scheduledTime: t,
+                caretakerName: primary.name,
+                caretakerPhone: sanitizePhone(primary.phoneNumber),
+                message: msg,
+                timestamp: new Date().toISOString()
+              });
+            }
+            renderAll();
+            if (state.settings?.autoPromptEscalation && pat.id === activePatient().id && primary) {
+              openEscalationModal(med, t);
+              return;
+            }
           }
         }
       }
@@ -1150,6 +1571,11 @@
       currentTab = btn.getAttribute('data-tab');
       renderAll();
     });
+  });
+
+  document.getElementById('openSettingsQuickBtn').addEventListener('click', () => {
+    currentTab = 'settings';
+    renderAll();
   });
 
   document.getElementById('langToggleBtn').addEventListener('click', () => {
@@ -1170,6 +1596,7 @@
       installBtn.hidden = true;
       await deferredInstallPrompt.prompt();
       deferredInstallPrompt = null;
+      renderAll();
     };
   });
 
@@ -1178,5 +1605,5 @@
   }
 
   renderAll();
-  setInterval(checkForegroundReminder, 30000);
+  setInterval(checkForegroundReminder, 15000);
 })();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0F6B66" />
   <meta name="referrer" content="no-referrer" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>Goldencare — Medication &amp; Caretaker Companion</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
@@ -24,6 +24,7 @@
         </div>
         <div class="topbar-actions">
           <button type="button" class="pill-btn" id="langToggleBtn">EN / हिं</button>
+          <button type="button" class="pill-btn" id="openSettingsQuickBtn" aria-label="Settings">&#9881;</button>
           <button type="button" class="pill-btn" id="installPwaBtn" hidden>Install App</button>
         </div>
       </div>
@@ -35,7 +36,7 @@
     </main>
 
     <nav class="bottom-nav" aria-label="Main navigation">
-      <div class="bottom-nav-inner">
+      <div class="bottom-nav-inner bottom-nav-5">
         <button type="button" class="nav-item active" data-tab="today">
           <span class="nav-icon" aria-hidden="true">&#128197;</span>
           <span data-nav-label="today">Today</span>
@@ -51,6 +52,10 @@
         <button type="button" class="nav-item" data-tab="patients">
           <span class="nav-icon" aria-hidden="true">&#128100;</span>
           <span data-nav-label="patients">Patients</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="settings">
+          <span class="nav-icon" aria-hidden="true">&#9881;&#65039;</span>
+          <span data-nav-label="settings">Settings</span>
         </button>
       </div>
     </nav>
