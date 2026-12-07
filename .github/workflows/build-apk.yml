@@ -22,10 +22,14 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK and accept licenses
+      - name: Set up Android SDK and licenses
         uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-36.1 platforms;android-36 build-tools;36.0.0 platform-tools'
+
+      - name: Install Android SDK 36.1 packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --update
+          sdkmanager "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -48,14 +52,14 @@ jobs:
         run: |
           if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs=-Xmx3g
           else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            gradle :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs=-Xmx3g
           fi
 
       - name: Upload Goldencare APK
         uses: actions/upload-artifact@v4
         with:
           name: Goldencare-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
