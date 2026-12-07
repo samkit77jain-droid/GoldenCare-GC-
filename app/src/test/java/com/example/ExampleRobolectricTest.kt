@@ -1,13 +1,21 @@
 package com.example
 
 import android.content.Context
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.alarm.AlarmScheduleStore
 import com.example.alarm.CareDoseAlarmScheduler
+import com.example.data.LOCAL_GUEST_UID
+import com.example.local.LocalCareDatabase
+import com.example.local.LocalCareDoseDataSource
 import com.example.model.Caretaker
+import com.example.model.DoseLog
+import com.example.model.DoseStatus
 import com.example.model.Medication
 import com.example.model.PatientProfile
 import com.example.model.buildDoseLogId
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,5 +88,59 @@ class ExampleRobolectricTest {
         assertFalse(AlarmScheduleStore.isDoseResolvedLocally(context, logId))
         AlarmScheduleStore.markDoseResolvedLocally(context, logId)
         assertTrue(AlarmScheduleStore.isDoseResolvedLocally(context, logId))
+    }
+
+    @Test
+    fun `local room data source works completely without sign in`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, LocalCareDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val source = LocalCareDoseDataSource(db.localCareDao())
+            val patientId = source.ensureDefaultPatient(LOCAL_GUEST_UID, "Dada Ji").getOrThrow()
+            assertTrue(patientId.isNotBlank())
+
+            val medId = source.saveMedication(
+                LOCAL_GUEST_UID,
+                Medication(
+                    patientId = patientId,
+                    name = "Metformin",
+                    dosage = "500 mg",
+                    scheduleTimes = listOf("08:00", "20:00")
+                )
+            ).getOrThrow()
+
+            source.saveCaretaker(
+                LOCAL_GUEST_UID,
+                Caretaker(
+                    patientId = patientId,
+                    name = "Rohan",
+                    relationship = "Son",
+                    phoneNumber = "+919876543210",
+                    primaryContact = true
+                )
+            ).getOrThrow()
+
+            source.upsertDoseLog(
+                LOCAL_GUEST_UID,
+                DoseLog(
+                    patientId = patientId,
+                    medicationId = medId,
+                    medicationName = "Metformin",
+                    dosage = "500 mg",
+                    dateKey = "2026-12-06",
+                    scheduledTime = "08:00",
+                    status = DoseStatus.TAKEN.name
+                )
+            ).getOrThrow()
+
+            assertEquals("Dada Ji", source.observePatients(LOCAL_GUEST_UID).first().first().patientName)
+            assertEquals("Metformin", source.observeMedications(LOCAL_GUEST_UID).first().first().name)
+            assertEquals("Rohan", source.observeCaretakers(LOCAL_GUEST_UID).first().first().name)
+            assertEquals(DoseStatus.TAKEN.name, source.observeDoseLogs(LOCAL_GUEST_UID).first().first().status)
+        } finally {
+            db.close()
+        }
     }
 }

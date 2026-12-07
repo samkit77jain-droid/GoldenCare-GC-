@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.app.Application
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -62,7 +61,10 @@ import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.alarm.CareDoseAlarmScheduler
 import com.example.auth.signOut
+import com.example.data.CareDoseDataSource
 import com.example.data.CareDoseRepository
+import com.example.local.LocalCareDatabase
+import com.example.local.LocalCareDoseDataSource
 import com.example.model.AppCopy
 import com.example.model.Caretaker
 import com.example.model.Medication
@@ -87,23 +89,29 @@ private data class NavTab(
 @Composable
 fun CareDoseMainScreen(
     currentUserId: String,
+    isGuestMode: Boolean,
     userDisplayName: String?,
     userEmail: String?,
-    onSignedOut: () -> Unit
+    onSignedOut: () -> Unit,
+    onGoogleSignInSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: CareDoseViewModel = viewModel(
-        key = currentUserId,
+        key = "${currentUserId}_$isGuestMode",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val dbId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(dbId)
+                val dataSource: CareDoseDataSource = if (isGuestMode) {
+                    LocalCareDoseDataSource(LocalCareDatabase.getInstance(app).localCareDao())
+                } else {
+                    val dbId = app.getString(R.string.firestore_database_id)
+                    CareDoseRepository(FirebaseFirestore.getInstance(dbId))
+                }
                 CareDoseViewModel(
-                    repository = CareDoseRepository(db),
+                    repository = dataSource,
                     currentUserId = currentUserId,
                     appContext = app.applicationContext,
                     initialDisplayName = userDisplayName
@@ -379,6 +387,7 @@ fun CareDoseMainScreen(
                                         ProfileSettingsScreen(
                                             patients = data.patients,
                                             profile = data.profile,
+                                            isGuestMode = isGuestMode,
                                             userEmail = userEmail,
                                             hasNotificationPermission = hasNotificationPerm,
                                             hasSmsPermission = hasSmsPerm,
@@ -403,7 +412,14 @@ fun CareDoseMainScreen(
                                             onSaveProfile = { updated ->
                                                 viewModel.savePatient(updated, data.patients)
                                             },
-                                            onSignOut = { signOut(credentialManager, scope, onSignedOut) }
+                                            onGoogleSignInSuccess = onGoogleSignInSuccess,
+                                            onSignOut = {
+                                                if (isGuestMode) {
+                                                    onSignedOut()
+                                                } else {
+                                                    signOut(credentialManager, scope, onSignedOut)
+                                                }
+                                            }
                                         )
                                     }
                                 }

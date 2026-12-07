@@ -24,11 +24,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,7 +53,8 @@ import com.example.auth.GoogleSignInButton
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onContinueWithoutSignIn: () -> Unit
 ) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -167,8 +171,28 @@ fun AuthScreen(
                 onAuthError = { msg -> errorMessage = msg }
             )
 
+            OutlinedButton(
+                onClick = onContinueWithoutSignIn,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("continue_without_signin_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PersonOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Continue without Sign-In (Device Only)",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+
             Text(
-                text = "Your care plan syncs securely to your Google account so schedules and caretaker contacts are never lost.",
+                text = "Sign in with Google for cloud backup across devices, or continue without sign-in to keep all patient plans, reminders, and caretaker alerts locally on this phone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

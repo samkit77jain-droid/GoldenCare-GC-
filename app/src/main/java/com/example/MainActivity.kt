@@ -16,7 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import com.example.alarm.CareDoseAlarmScheduler
+import com.example.auth.GuestSessionPrefs
 import com.example.auth.attemptAutoSignIn
+import com.example.data.LOCAL_GUEST_UID
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CareDoseMainScreen
 import com.example.ui.theme.CareDoseTheme
@@ -44,21 +46,30 @@ fun CareDoseRoot() {
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var isGuestMode by remember { mutableStateOf(GuestSessionPrefs.isGuestMode(context)) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
+            if (auth.currentUser != null) {
+                GuestSessionPrefs.setGuestMode(context, false)
+                isGuestMode = false
+            }
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     LaunchedEffect(Unit) {
-        if (currentUser == null) {
+        if (currentUser == null && !isGuestMode) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onAuthSuccess = {
+                    GuestSessionPrefs.setGuestMode(context, false)
+                    isGuestMode = false
+                    currentUser = Firebase.auth.currentUser
+                },
                 onUnauthenticated = { },
                 scope = scope
             )
@@ -66,18 +77,37 @@ fun CareDoseRoot() {
     }
 
     val user = currentUser
-    if (user == null) {
+    if (user == null && !isGuestMode) {
         AuthScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+            onAuthSuccess = {
+                GuestSessionPrefs.setGuestMode(context, false)
+                isGuestMode = false
+                currentUser = Firebase.auth.currentUser
+            },
+            onContinueWithoutSignIn = {
+                GuestSessionPrefs.setGuestMode(context, true)
+                isGuestMode = true
+            }
         )
     } else {
-        val uid = user.uid
-        key(uid) {
+        val uid = user?.uid ?: LOCAL_GUEST_UID
+        val guestActive = user == null && isGuestMode
+        key("${uid}_$guestActive") {
             CareDoseMainScreen(
                 currentUserId = uid,
-                userDisplayName = user.displayName,
-                userEmail = user.email,
-                onSignedOut = { currentUser = Firebase.auth.currentUser }
+                isGuestMode = guestActive,
+                userDisplayName = if (guestActive) "Patient" else user?.displayName,
+                userEmail = user?.email,
+                onSignedOut = {
+                    GuestSessionPrefs.setGuestMode(context, false)
+                    isGuestMode = false
+                    currentUser = Firebase.auth.currentUser
+                },
+                onGoogleSignInSuccess = {
+                    GuestSessionPrefs.setGuestMode(context, false)
+                    isGuestMode = false
+                    currentUser = Firebase.auth.currentUser
+                }
             )
         }
     }

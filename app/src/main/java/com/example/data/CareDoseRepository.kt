@@ -27,7 +27,7 @@ import kotlinx.coroutines.tasks.await
 class CareDoseRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
-) {
+) : CareDoseDataSource {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -43,7 +43,7 @@ class CareDoseRepository(
         return uid
     }
 
-    fun observePatients(userId: String): Flow<List<PatientProfile>> = flow {
+    override fun observePatients(userId: String): Flow<List<PatientProfile>> = flow {
         val uid = requireUserId(userId)
         val colRef = db.collection("users").document(uid).collection("patients")
         emitAll(
@@ -61,7 +61,7 @@ class CareDoseRepository(
         )
     }
 
-    fun observeMedications(userId: String): Flow<List<Medication>> = flow {
+    override fun observeMedications(userId: String): Flow<List<Medication>> = flow {
         val uid = requireUserId(userId)
         val colRef = db.collection("users").document(uid).collection("medications")
         emitAll(
@@ -79,7 +79,7 @@ class CareDoseRepository(
         )
     }
 
-    fun observeCaretakers(userId: String): Flow<List<Caretaker>> = flow {
+    override fun observeCaretakers(userId: String): Flow<List<Caretaker>> = flow {
         val uid = requireUserId(userId)
         val colRef = db.collection("users").document(uid).collection("caretakers")
         emitAll(
@@ -97,7 +97,7 @@ class CareDoseRepository(
         )
     }
 
-    fun observeDoseLogs(userId: String): Flow<List<DoseLog>> = flow {
+    override fun observeDoseLogs(userId: String): Flow<List<DoseLog>> = flow {
         val uid = requireUserId(userId)
         val colRef = db.collection("users").document(uid).collection("doseLogs")
         emitAll(
@@ -115,7 +115,7 @@ class CareDoseRepository(
         )
     }
 
-    suspend fun ensureDefaultPatient(userId: String, displayName: String?): Result<String> {
+    override suspend fun ensureDefaultPatient(userId: String, displayName: String?): Result<String> {
         val colPath = "users/$userId/patients"
         return try {
             val uid = requireUserId(userId)
@@ -155,10 +155,10 @@ class CareDoseRepository(
         }
     }
 
-    suspend fun savePatient(
+    override suspend fun savePatient(
         userId: String,
         profile: PatientProfile,
-        existingPatients: List<PatientProfile> = emptyList()
+        existingPatients: List<PatientProfile>
     ): Result<String> {
         var docPath = "users/$userId/patients"
         return try {
@@ -222,7 +222,7 @@ class CareDoseRepository(
         }
     }
 
-    suspend fun selectPatient(
+    override suspend fun selectPatient(
         userId: String,
         patientId: String,
         existingPatients: List<PatientProfile>
@@ -251,7 +251,7 @@ class CareDoseRepository(
         }
     }
 
-    suspend fun deletePatient(userId: String, patientId: String): Result<Unit> {
+    override suspend fun deletePatient(userId: String, patientId: String): Result<Unit> {
         val docPath = "users/$userId/patients/$patientId"
         return try {
             val uid = requireUserId(userId)
@@ -267,7 +267,7 @@ class CareDoseRepository(
         }
     }
 
-    suspend fun saveMedication(userId: String, medication: Medication): Result<String> {
+    override suspend fun saveMedication(userId: String, medication: Medication): Result<String> {
         var docPath = "users/$userId/medications"
         return try {
             val uid = requireUserId(userId)
@@ -324,7 +324,7 @@ class CareDoseRepository(
         }
     }
 
-    suspend fun toggleMedicationActive(userId: String, medId: String, active: Boolean): Result<Unit> {
+    override suspend fun toggleMedicationActive(userId: String, medId: String, active: Boolean): Result<Unit> {
         val docPath = "users/$userId/medications/$medId"
         return try {
             val uid = requireUserId(userId)
@@ -345,7 +345,7 @@ class CareDoseRepository(
         }
     }
 
-    suspend fun adjustMedicationStock(userId: String, medId: String, newStock: Long): Result<Unit> {
+    override suspend fun adjustMedicationStock(userId: String, medId: String, newStock: Long): Result<Unit> {
         val docPath = "users/$userId/medications/$medId"
         return try {
             val uid = requireUserId(userId)
@@ -366,7 +366,7 @@ class CareDoseRepository(
         }
     }
 
-    suspend fun deleteMedication(userId: String, medId: String): Result<Unit> {
+    override suspend fun deleteMedication(userId: String, medId: String): Result<Unit> {
         val docPath = "users/$userId/medications/$medId"
         return try {
             val uid = requireUserId(userId)
@@ -382,10 +382,10 @@ class CareDoseRepository(
         }
     }
 
-    suspend fun saveCaretaker(
+    override suspend fun saveCaretaker(
         userId: String,
         caretaker: Caretaker,
-        existingForPatient: List<Caretaker> = emptyList()
+        existingForPatient: List<Caretaker>
     ): Result<Unit> {
         var docPath = "users/$userId/caretakers"
         return try {
@@ -447,7 +447,7 @@ class CareDoseRepository(
         }
     }
 
-    suspend fun deleteCaretaker(userId: String, caretakerId: String): Result<Unit> {
+    override suspend fun deleteCaretaker(userId: String, caretakerId: String): Result<Unit> {
         val docPath = "users/$userId/caretakers/$caretakerId"
         return try {
             val uid = requireUserId(userId)
@@ -463,7 +463,7 @@ class CareDoseRepository(
         }
     }
 
-    suspend fun upsertDoseLog(userId: String, log: DoseLog): Result<Unit> {
+    override suspend fun upsertDoseLog(userId: String, log: DoseLog): Result<Unit> {
         val logId = log.id.ifBlank {
             buildDoseLogId(log.medicationId, log.dateKey, log.scheduledTime)
         }

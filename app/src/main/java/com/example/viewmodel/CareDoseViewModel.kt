@@ -6,7 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.alarm.AlarmScheduleStore
 import com.example.alarm.CareDoseAlarmScheduler
-import com.example.data.CareDoseRepository
+import com.example.data.CareDoseDataSource
+import com.example.data.LOCAL_GUEST_UID
 import com.example.model.Caretaker
 import com.example.model.DoseLog
 import com.example.model.DoseStatus
@@ -43,7 +44,7 @@ data class CareDoseDashboardData(
 )
 
 class CareDoseViewModel(
-    private val repository: CareDoseRepository,
+    private val repository: CareDoseDataSource,
     private val currentUserId: String,
     private val appContext: Context,
     private val initialDisplayName: String?
@@ -113,7 +114,9 @@ class CareDoseViewModel(
     init {
         viewModelScope.launch {
             repository.ensureDefaultPatient(currentUserId, initialDisplayName)
-            flushPendingBackgroundSyncs()
+            if (currentUserId != LOCAL_GUEST_UID) {
+                flushPendingBackgroundSyncs()
+            }
         }
     }
 

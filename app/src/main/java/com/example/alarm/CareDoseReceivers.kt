@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import com.example.data.CareDoseRepository
+import com.example.data.LOCAL_GUEST_UID
+import com.example.local.LocalCareDatabase
+import com.example.local.LocalCareDoseDataSource
 import com.example.model.DoseLog
 import com.example.model.DoseStatus
 import com.example.model.EscalationChannel
@@ -119,26 +122,29 @@ class DoseActionReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val activeUid = Firebase.auth.currentUser?.uid
+                val doseLog = DoseLog(
+                    id = doseKey,
+                    userId = activeUid ?: uid,
+                    patientId = resolvedPatientId,
+                    medicationId = medId,
+                    medicationName = medName,
+                    dosage = dosage,
+                    dateKey = dateKey,
+                    scheduledTime = timeSlot,
+                    status = status.name,
+                    caretakerNotified = false,
+                    escalationChannel = EscalationChannel.NONE.name,
+                    caretakerName = "",
+                    note = "Logged from notification"
+                )
                 if (activeUid != null && activeUid == uid) {
                     val repo = CareDoseRepository(context)
-                    repo.upsertDoseLog(
-                        activeUid,
-                        DoseLog(
-                            id = doseKey,
-                            userId = activeUid,
-                            patientId = resolvedPatientId,
-                            medicationId = medId,
-                            medicationName = medName,
-                            dosage = dosage,
-                            dateKey = dateKey,
-                            scheduledTime = timeSlot,
-                            status = status.name,
-                            caretakerNotified = false,
-                            escalationChannel = EscalationChannel.NONE.name,
-                            caretakerName = "",
-                            note = "Logged from notification"
-                        )
+                    repo.upsertDoseLog(activeUid, doseLog)
+                } else if (uid == LOCAL_GUEST_UID) {
+                    val localSource = LocalCareDoseDataSource(
+                        LocalCareDatabase.getInstance(context).localCareDao()
                     )
+                    localSource.upsertDoseLog(LOCAL_GUEST_UID, doseLog)
                 } else {
                     AlarmScheduleStore.enqueuePendingSync(
                         context,
@@ -204,26 +210,29 @@ class MissedDoseEscalationReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val activeUid = Firebase.auth.currentUser?.uid
+                val doseLog = DoseLog(
+                    id = doseKey,
+                    userId = activeUid ?: uid,
+                    patientId = patient.id,
+                    medicationId = medId,
+                    medicationName = medName,
+                    dosage = dosage,
+                    dateKey = dateKey,
+                    scheduledTime = timeSlot,
+                    status = DoseStatus.MISSED.name,
+                    caretakerNotified = true,
+                    escalationChannel = outcome.channel.name,
+                    caretakerName = outcome.caretakerName,
+                    note = outcome.summary
+                )
                 if (activeUid != null && activeUid == uid) {
                     val repo = CareDoseRepository(context)
-                    repo.upsertDoseLog(
-                        activeUid,
-                        DoseLog(
-                            id = doseKey,
-                            userId = activeUid,
-                            patientId = patient.id,
-                            medicationId = medId,
-                            medicationName = medName,
-                            dosage = dosage,
-                            dateKey = dateKey,
-                            scheduledTime = timeSlot,
-                            status = DoseStatus.MISSED.name,
-                            caretakerNotified = true,
-                            escalationChannel = outcome.channel.name,
-                            caretakerName = outcome.caretakerName,
-                            note = outcome.summary
-                        )
+                    repo.upsertDoseLog(activeUid, doseLog)
+                } else if (uid == LOCAL_GUEST_UID) {
+                    val localSource = LocalCareDoseDataSource(
+                        LocalCareDatabase.getInstance(context).localCareDao()
                     )
+                    localSource.upsertDoseLog(LOCAL_GUEST_UID, doseLog)
                 } else {
                     AlarmScheduleStore.enqueuePendingSync(
                         context,

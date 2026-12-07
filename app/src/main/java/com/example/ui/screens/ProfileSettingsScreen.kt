@@ -39,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.auth.GoogleSignInButton
 import com.example.model.PatientProfile
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -59,6 +61,7 @@ import com.example.model.PatientProfile
 fun ProfileSettingsScreen(
     patients: List<PatientProfile>,
     profile: PatientProfile,
+    isGuestMode: Boolean,
     userEmail: String?,
     hasNotificationPermission: Boolean,
     hasSmsPermission: Boolean,
@@ -70,6 +73,7 @@ fun ProfileSettingsScreen(
     onRequestSms: () -> Unit,
     onRequestCall: () -> Unit,
     onSaveProfile: (PatientProfile) -> Unit,
+    onGoogleSignInSuccess: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -373,37 +377,80 @@ fun ProfileSettingsScreen(
             }
         }
 
-        // Account Sign Out
+        // Account & Sync Mode
         item {
+            var signInError by remember { mutableStateOf<String?>(null) }
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Signed in account", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            text = userEmail ?: "Google Account",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                        modifier = Modifier.testTag("sign_out_button")
+                if (isGuestMode) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Sign Out")
+                        Text(
+                            text = "Device-Only Mode (No Sign-In)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Your patient profiles, medicines, and caretaker alerts are saved locally on this device. Sign in with Google anytime to enable cloud sync.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (signInError != null) {
+                            Text(
+                                text = signInError!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        GoogleSignInButton(
+                            onAuthSuccess = {
+                                signInError = null
+                                onGoogleSignInSuccess()
+                            },
+                            onAuthError = { msg -> signInError = msg }
+                        )
+                        TextButton(
+                            onClick = onSignOut,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .testTag("exit_guest_mode_button")
+                        ) {
+                            Text("Back to Welcome Screen")
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Signed in account", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = userEmail ?: "Google Account",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            modifier = Modifier.testTag("sign_out_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sign Out")
+                        }
                     }
                 }
             }

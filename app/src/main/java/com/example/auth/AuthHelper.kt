@@ -205,3 +205,21 @@ fun signOut(
         }
     }
 }
+
+object GuestSessionPrefs {
+    private const val PREFS_NAME = "goldencare_session_prefs"
+    private const val KEY_GUEST_MODE = "is_guest_mode"
+
+    fun isGuestMode(context: Context): Boolean =
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_GUEST_MODE, false)
+
+    fun setGuestMode(context: Context, enabled: Boolean) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_GUEST_MODE, enabled)
+            .apply()
+    }
+}
