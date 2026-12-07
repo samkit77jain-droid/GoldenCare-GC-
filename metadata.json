@@ -1,0 +1,6 @@
+{
+  "name": "Goldencare",
+  "description": "Customizable medication reminder and caretaker alert app with doctor profiles, flexible dose schedules, and missed-dose escalation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

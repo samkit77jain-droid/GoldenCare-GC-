@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Goldencare</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="nav_today">Today</string>
+    <string name="nav_medicines">Medicines</string>
+    <string name="nav_caretakers">Caretakers</string>
+    <string name="nav_profile">Care Profile</string>
+    <string name="channel_patient_name">Patient Dose Reminders</string>
+    <string name="channel_patient_desc">High-priority reminders when it is time to take your medicine.</string>
+    <string name="channel_caretaker_name">Caretaker Missed-Dose Alerts</string>
+    <string name="channel_caretaker_desc">Urgent alerts when a scheduled dose is missed and caretaker SMS/call escalation runs.</string>
+</resources>

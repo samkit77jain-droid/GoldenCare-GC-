@@ -1,0 +1,259 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPatientProfile(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 80 &&
+             data.patientAge is string && data.patientAge.size() <= 20 &&
+             data.conditionName is string && data.conditionName.size() <= 120 &&
+             data.doctorName is string && data.doctorName.size() <= 80 &&
+             data.doctorSpecialty is string && data.doctorSpecialty.size() <= 80 &&
+             data.doctorPhone is string && data.doctorPhone.size() <= 30 &&
+             data.clinicName is string && data.clinicName.size() <= 100 &&
+             data.gracePeriodMinutes is int && data.gracePeriodMinutes >= 1 && data.gracePeriodMinutes <= 120 &&
+             data.autoSmsEnabled is bool &&
+             data.autoCallPromptEnabled is bool &&
+             data.customSmsTemplate is string && data.customSmsTemplate.size() >= 1 && data.customSmsTemplate.size() <= 300 &&
+             data.languageCode is string && data.languageCode in ['en', 'hi'] &&
+             data.selected is bool;
+    }
+
+    function isValidMedication(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.patientId is string && data.patientId.size() >= 1 && data.patientId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.dosage is string && data.dosage.size() >= 1 && data.dosage.size() <= 40 &&
+             data.form is string && data.form in ['TABLET', 'CAPSULE', 'SYRUP', 'INJECTION', 'DROPS', 'INHALER', 'CREAM'] &&
+             data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 12 &&
+             data.mealRelation is string && data.mealRelation in ['BEFORE_FOOD', 'AFTER_FOOD', 'WITH_FOOD', 'EMPTY_STOMACH', 'ANYTIME'] &&
+             data.scheduleTimes is list && data.scheduleTimes.size() >= 1 && data.scheduleTimes.size() <= 8 && data.scheduleTimes[0] is string &&
+             data.daysOfWeek is list && data.daysOfWeek.size() >= 1 && data.daysOfWeek.size() <= 7 && data.daysOfWeek[0] is int &&
+             data.doctorName is string && data.doctorName.size() <= 80 &&
+             data.conditionTag is string && data.conditionTag.size() <= 80 &&
+             data.instructions is string && data.instructions.size() <= 240 &&
+             data.stockCount is int && data.stockCount >= 0 && data.stockCount <= 10000 &&
+             data.refillThreshold is int && data.refillThreshold >= 0 && data.refillThreshold <= 1000 &&
+             data.notifyCaretakerOnMiss is bool &&
+             data.active is bool;
+    }
+
+    function isValidCaretaker(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.patientId is string && data.patientId.size() >= 1 && data.patientId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.relationship is string && data.relationship.size() >= 1 && data.relationship.size() <= 40 &&
+             data.phoneNumber is string && data.phoneNumber.size() >= 3 && data.phoneNumber.size() <= 25 &&
+             data.primaryContact is bool &&
+             data.smsAlertsEnabled is bool &&
+             data.callAlertsEnabled is bool &&
+             data.notes is string && data.notes.size() <= 200;
+    }
+
+    function isValidDoseLog(data, userId) {
+      return data.userId is string && data.userId == userId && data.userId.size() <= 128 &&
+             data.patientId is string && data.patientId.size() >= 1 && data.patientId.size() <= 128 &&
+             data.medicationId is string && data.medicationId.size() >= 1 && data.medicationId.size() <= 128 &&
+             data.medicationName is string && data.medicationName.size() >= 1 && data.medicationName.size() <= 80 &&
+             data.dosage is string && data.dosage.size() >= 1 && data.dosage.size() <= 40 &&
+             data.dateKey is string && data.dateKey.size() >= 8 && data.dateKey.size() <= 16 &&
+             data.scheduledTime is string && data.scheduledTime.size() >= 4 && data.scheduledTime.size() <= 10 &&
+             data.status is string && data.status in ['TAKEN', 'SKIPPED', 'MISSED'] &&
+             data.caretakerNotified is bool &&
+             data.escalationChannel is string && data.escalationChannel in ['NONE', 'SMS', 'CALL', 'NOTIFICATION'] &&
+             data.caretakerName is string && data.caretakerName.size() <= 80 &&
+             data.note is string && data.note.size() <= 200;
+    }
+
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /patients/{patientId} {
+        allow get: if isOwner(userId) && isValidId(patientId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(patientId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'patientName', 'patientAge', 'conditionName',
+                           'doctorName', 'doctorSpecialty', 'doctorPhone', 'clinicName',
+                           'gracePeriodMinutes', 'autoSmsEnabled', 'autoCallPromptEnabled',
+                           'customSmsTemplate', 'languageCode', 'selected', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'patientName', 'patientAge', 'conditionName',
+                           'doctorName', 'doctorSpecialty', 'doctorPhone', 'clinicName',
+                           'gracePeriodMinutes', 'autoSmsEnabled', 'autoCallPromptEnabled',
+                           'customSmsTemplate', 'languageCode', 'selected', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidPatientProfile(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(patientId) &&
+                         isValidPatientProfile(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'patientName', 'patientAge', 'conditionName',
+                             'doctorName', 'doctorSpecialty', 'doctorPhone', 'clinicName',
+                             'gracePeriodMinutes', 'autoSmsEnabled', 'autoCallPromptEnabled',
+                             'customSmsTemplate', 'languageCode', 'selected', 'updatedAt'
+                           ]) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['selected', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(patientId);
+      }
+
+      match /medications/{medId} {
+        allow get: if isOwner(userId) && isValidId(medId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(medId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'patientId', 'name', 'dosage', 'form', 'colorHex', 'mealRelation',
+                           'scheduleTimes', 'daysOfWeek', 'doctorName', 'conditionTag',
+                           'instructions', 'stockCount', 'refillThreshold',
+                           'notifyCaretakerOnMiss', 'active', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'patientId', 'name', 'dosage', 'form', 'colorHex', 'mealRelation',
+                           'scheduleTimes', 'daysOfWeek', 'doctorName', 'conditionTag',
+                           'instructions', 'stockCount', 'refillThreshold',
+                           'notifyCaretakerOnMiss', 'active', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidMedication(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(medId) &&
+                         isValidMedication(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().patientId == existing().patientId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'dosage', 'form', 'colorHex', 'mealRelation',
+                             'scheduleTimes', 'daysOfWeek', 'doctorName', 'conditionTag',
+                             'instructions', 'stockCount', 'refillThreshold',
+                             'notifyCaretakerOnMiss', 'active', 'updatedAt'
+                           ]) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['stockCount', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(medId);
+      }
+
+      match /caretakers/{caretakerId} {
+        allow get: if isOwner(userId) && isValidId(caretakerId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(caretakerId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'patientId', 'name', 'relationship', 'phoneNumber',
+                           'primaryContact', 'smsAlertsEnabled', 'callAlertsEnabled',
+                           'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'patientId', 'name', 'relationship', 'phoneNumber',
+                           'primaryContact', 'smsAlertsEnabled', 'callAlertsEnabled',
+                           'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidCaretaker(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(caretakerId) &&
+                         isValidCaretaker(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().patientId == existing().patientId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'name', 'relationship', 'phoneNumber',
+                             'primaryContact', 'smsAlertsEnabled', 'callAlertsEnabled',
+                             'notes', 'updatedAt'
+                           ]) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['primaryContact', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(caretakerId);
+      }
+
+      match /doseLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'patientId', 'medicationId', 'medicationName', 'dosage',
+                           'dateKey', 'scheduledTime', 'status', 'caretakerNotified',
+                           'escalationChannel', 'caretakerName', 'note',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'patientId', 'medicationId', 'medicationName', 'dosage',
+                           'dateKey', 'scheduledTime', 'status', 'caretakerNotified',
+                           'escalationChannel', 'caretakerName', 'note',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidDoseLog(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         isValidDoseLog(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().patientId == existing().patientId &&
+                         incoming().medicationId == existing().medicationId &&
+                         incoming().dateKey == existing().dateKey &&
+                         incoming().scheduledTime == existing().scheduledTime &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'caretakerNotified', 'escalationChannel',
+                           'caretakerName', 'note', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+  }
+}

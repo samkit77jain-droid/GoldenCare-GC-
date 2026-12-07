@@ -1,0 +1,113 @@
+{
+  "entities": {
+    "PatientProfile": {
+      "title": "PatientProfile",
+      "description": "Unique patient profile with doctor details, language preference, and missed-dose escalation timeframe settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "patientAge": { "type": "string" },
+        "conditionName": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "doctorSpecialty": { "type": "string" },
+        "doctorPhone": { "type": "string" },
+        "clinicName": { "type": "string" },
+        "gracePeriodMinutes": { "type": "integer" },
+        "autoSmsEnabled": { "type": "boolean" },
+        "autoCallPromptEnabled": { "type": "boolean" },
+        "customSmsTemplate": { "type": "string" },
+        "languageCode": { "type": "string", "enum": ["en", "hi"] },
+        "selected": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "patientName", "gracePeriodMinutes", "autoSmsEnabled", "autoCallPromptEnabled", "customSmsTemplate", "languageCode", "selected"]
+    },
+    "Medication": {
+      "title": "Medication",
+      "description": "Customizable medication schedule, dosage, appearance, instructions, and caretaker alert flag linked to a patient.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "patientId": { "type": "string" },
+        "name": { "type": "string" },
+        "dosage": { "type": "string" },
+        "form": { "type": "string", "enum": ["TABLET", "CAPSULE", "SYRUP", "INJECTION", "DROPS", "INHALER", "CREAM"] },
+        "colorHex": { "type": "string" },
+        "mealRelation": { "type": "string", "enum": ["BEFORE_FOOD", "AFTER_FOOD", "WITH_FOOD", "EMPTY_STOMACH", "ANYTIME"] },
+        "scheduleTimes": { "type": "array" },
+        "daysOfWeek": { "type": "array" },
+        "doctorName": { "type": "string" },
+        "conditionTag": { "type": "string" },
+        "instructions": { "type": "string" },
+        "stockCount": { "type": "integer" },
+        "refillThreshold": { "type": "integer" },
+        "notifyCaretakerOnMiss": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "patientId", "name", "dosage", "form", "colorHex", "mealRelation", "scheduleTimes", "daysOfWeek", "stockCount", "refillThreshold", "notifyCaretakerOnMiss", "active"]
+    },
+    "Caretaker": {
+      "title": "Caretaker",
+      "description": "Home-taker or family caretaker linked to a patient receiving automatic SMS or call alerts on missed doses.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "patientId": { "type": "string" },
+        "name": { "type": "string" },
+        "relationship": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "primaryContact": { "type": "boolean" },
+        "smsAlertsEnabled": { "type": "boolean" },
+        "callAlertsEnabled": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "patientId", "name", "relationship", "phoneNumber", "primaryContact", "smsAlertsEnabled", "callAlertsEnabled"]
+    },
+    "DoseLog": {
+      "title": "DoseLog",
+      "description": "Recorded dose adherence status and caretaker escalation audit entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "patientId": { "type": "string" },
+        "medicationId": { "type": "string" },
+        "medicationName": { "type": "string" },
+        "dosage": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "scheduledTime": { "type": "string" },
+        "status": { "type": "string", "enum": ["TAKEN", "SKIPPED", "MISSED"] },
+        "caretakerNotified": { "type": "boolean" },
+        "escalationChannel": { "type": "string", "enum": ["NONE", "SMS", "CALL", "NOTIFICATION"] },
+        "caretakerName": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "patientId", "medicationId", "medicationName", "dosage", "dateKey", "scheduledTime", "status", "caretakerNotified", "escalationChannel"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/patients/{patientId}": {
+      "schema": { "$ref": "#/entities/PatientProfile" },
+      "description": "Unique patient profiles managed by the signed-in user."
+    },
+    "/users/{userId}/medications/{medId}": {
+      "schema": { "$ref": "#/entities/Medication" },
+      "description": "Customizable medications linked by patientId."
+    },
+    "/users/{userId}/caretakers/{caretakerId}": {
+      "schema": { "$ref": "#/entities/Caretaker" },
+      "description": "Home-takers and caretakers linked by patientId."
+    },
+    "/users/{userId}/doseLogs/{logId}": {
+      "schema": { "$ref": "#/entities/DoseLog" },
+      "description": "Daily dose taken/skipped/missed records and caretaker alert logs."
+    }
+  }
+}
