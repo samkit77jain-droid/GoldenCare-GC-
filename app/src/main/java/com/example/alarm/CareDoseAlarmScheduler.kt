@@ -295,7 +295,7 @@ object CareDoseAlarmScheduler {
         val smsRecipients = mutableListOf<String>()
 
         if (autoSmsEnabled && hasSendSmsPermission(context)) {
-            val smsTargets = orderedCaretakers.filter { it.smsAlertsEnabled && it.phoneNumber.isNotBlank() }
+            val smsTargets = orderedCaretakers.filter { it.smsAlertsEnabled && sanitizePhoneNumber(it.phoneNumber).isNotEmpty() }
             val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 context.getSystemService(SmsManager::class.java)
             } else {
@@ -303,17 +303,20 @@ object CareDoseAlarmScheduler {
                 SmsManager.getDefault()
             }
             smsTargets.forEach { ct ->
-                try {
-                    val parts = smsManager?.divideMessage(smsText)
-                    if (parts != null && parts.size > 1) {
-                        smsManager.sendMultipartTextMessage(ct.phoneNumber, null, parts, null, null)
-                    } else {
-                        smsManager?.sendTextMessage(ct.phoneNumber, null, smsText, null, null)
+                val cleanNumber = sanitizePhoneNumber(ct.phoneNumber)
+                if (cleanNumber.isNotEmpty()) {
+                    try {
+                        val parts = smsManager?.divideMessage(smsText)
+                        if (parts != null && parts.size > 1) {
+                            smsManager.sendMultipartTextMessage(cleanNumber, null, parts, null, null)
+                        } else {
+                            smsManager?.sendTextMessage(cleanNumber, null, smsText, null, null)
+                        }
+                        smsRecipients.add(ct.name)
+                        channel = EscalationChannel.SMS
+                    } catch (e: Exception) {
+                        Log.e("CareDoseAlarm", "Failed auto SMS to caretaker ${ct.id}", e)
                     }
-                    smsRecipients.add(ct.name)
-                    channel = EscalationChannel.SMS
-                } catch (e: Exception) {
-                    Log.e("CareDoseAlarm", "Failed auto SMS to ${ct.phoneNumber}", e)
                 }
             }
         }
@@ -347,9 +350,10 @@ object CareDoseAlarmScheduler {
             )
             builder.setContentIntent(openAppPi)
 
-            if (primary != null && primary.phoneNumber.isNotBlank()) {
+            val primaryCleanPhone = primary?.let { sanitizePhoneNumber(it.phoneNumber) } ?: ""
+            if (primary != null && primaryCleanPhone.isNotEmpty()) {
                 if (autoCallPromptEnabled && primary.callAlertsEnabled) {
-                    val callIntent = buildCallIntent(context, primary.phoneNumber)
+                    val callIntent = buildCallIntent(context, primaryCleanPhone)
                     val callPi = PendingIntent.getActivity(
                         context,
                         notifId + 1,
@@ -358,7 +362,7 @@ object CareDoseAlarmScheduler {
                     )
                     builder.addAction(0, "Call ${primary.name}", callPi)
                 }
-                val smsComposerIntent = buildSmsComposerIntent(primary.phoneNumber, smsText)
+                val smsComposerIntent = buildSmsComposerIntent(primaryCleanPhone, smsText)
                 val smsPi = PendingIntent.getActivity(
                     context,
                     notifId + 2,
@@ -404,19 +408,32 @@ object CareDoseAlarmScheduler {
             .replace("{time}", timeSlot)
     }
 
+    fun sanitizePhoneNumber(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        // Reject dialer control / USSD / MMI characters (*, #, ;, ,)
+        if (trimmed.any { it == '*' || it == '#' || it == ';' || it == ',' }) return ""
+        val hasLeadingPlus = trimmed.startsWith("+")
+        val digits = trimmed.filter { it.isDigit() }
+        if (digits.length !in 3..20) return ""
+        return if (hasLeadingPlus) "+$digits" else digits
+    }
+
     fun buildCallIntent(context: Context, phoneNumber: String): Intent {
+        val cleanNumber = sanitizePhoneNumber(phoneNumber)
         val hasCallPerm = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.CALL_PHONE
         ) == PackageManager.PERMISSION_GRANTED
-        val action = if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL
-        return Intent(action, Uri.parse("tel:${Uri.encode(phoneNumber)}")).apply {
+        val action = if (hasCallPerm && cleanNumber.isNotEmpty()) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        return Intent(action, Uri.parse("tel:${Uri.encode(cleanNumber)}")).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
     }
 
     fun buildSmsComposerIntent(phoneNumber: String, message: String): Intent {
-        return Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(phoneNumber)}")).apply {
+        val cleanNumber = sanitizePhoneNumber(phoneNumber)
+        return Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(cleanNumber)}")).apply {
             putExtra("sms_body", message)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }

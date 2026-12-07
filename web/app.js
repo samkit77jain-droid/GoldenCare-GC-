@@ -88,19 +88,116 @@
     };
   }
 
+  function sanitizeId(raw, prefix) {
+    const s = String(raw ?? '').trim();
+    return /^[a-zA-Z0-9_-]{1,64}$/.test(s) ? s : uid(prefix);
+  }
+
+  function sanitizePhone(raw) {
+    const trimmed = String(raw ?? '').trim();
+    if (!trimmed || /[*#;,]/.test(trimmed)) return '';
+    const hasPlus = trimmed.startsWith('+');
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length < 3 || digits.length > 20) return '';
+    return hasPlus ? `+${digits}` : digits;
+  }
+
+  function sanitizeColor(hex) {
+    const s = String(hex ?? '').trim();
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s : '#0F6B66';
+  }
+
+  function sanitizeTimes(raw) {
+    if (!Array.isArray(raw)) return ['08:00'];
+    const clean = raw
+      .map((t) => String(t ?? '').trim())
+      .filter((t) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(t))
+      .map((t) => (t.length === 4 ? `0${t}` : t))
+      .slice(0, 8);
+    return clean.length ? clean : ['08:00'];
+  }
+
+  function sanitizeImportedState(parsed) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    if (!Array.isArray(parsed.patients) || parsed.patients.length === 0) return null;
+
+    const patients = parsed.patients.slice(0, 25).map((p) => ({
+      id: sanitizeId(p?.id, 'pat'),
+      patientName: String(p?.patientName ?? 'Patient').trim().slice(0, 80) || 'Patient',
+      patientAge: String(p?.patientAge ?? '').trim().slice(0, 20),
+      conditionName: String(p?.conditionName ?? '').trim().slice(0, 120),
+      doctorName: String(p?.doctorName ?? '').trim().slice(0, 80),
+      doctorPhone: sanitizePhone(p?.doctorPhone),
+      clinicName: String(p?.clinicName ?? '').trim().slice(0, 100),
+      gracePeriodMinutes: Math.min(180, Math.max(1, parseInt(p?.gracePeriodMinutes, 10) || 15)),
+      customSmsTemplate: String(p?.customSmsTemplate ?? DEFAULT_SMS_TEMPLATE).trim().slice(0, 300) || DEFAULT_SMS_TEMPLATE,
+      languageCode: p?.languageCode === 'hi' ? 'hi' : 'en'
+    }));
+
+    const patientIds = new Set(patients.map((p) => p.id));
+    const selectedPatientId = patientIds.has(parsed.selectedPatientId) ? parsed.selectedPatientId : patients[0].id;
+
+    const medications = (Array.isArray(parsed.medications) ? parsed.medications : [])
+      .slice(0, 100)
+      .filter((m) => patientIds.has(m?.patientId))
+      .map((m) => ({
+        id: sanitizeId(m?.id, 'med'),
+        patientId: m.patientId,
+        name: String(m?.name ?? 'Medicine').trim().slice(0, 80) || 'Medicine',
+        dosage: String(m?.dosage ?? '1 dose').trim().slice(0, 40) || '1 dose',
+        form: FORMS.includes(m?.form) ? m.form : 'Tablet',
+        mealRelation: MEALS.includes(m?.mealRelation) ? m.mealRelation : 'After food',
+        colorHex: sanitizeColor(m?.colorHex),
+        scheduleTimes: sanitizeTimes(m?.scheduleTimes),
+        stockCount: Math.min(10000, Math.max(0, parseInt(m?.stockCount, 10) || 0)),
+        refillThreshold: Math.min(1000, Math.max(0, parseInt(m?.refillThreshold, 10) || 5)),
+        instructions: String(m?.instructions ?? '').trim().slice(0, 240),
+        active: Boolean(m?.active !== false)
+      }));
+
+    const caretakers = (Array.isArray(parsed.caretakers) ? parsed.caretakers : [])
+      .slice(0, 50)
+      .filter((ct) => patientIds.has(ct?.patientId))
+      .map((ct) => ({
+        id: sanitizeId(ct?.id, 'ct'),
+        patientId: ct.patientId,
+        name: String(ct?.name ?? 'Caretaker').trim().slice(0, 80) || 'Caretaker',
+        relationship: String(ct?.relationship ?? 'Family').trim().slice(0, 40) || 'Family',
+        phoneNumber: sanitizePhone(ct?.phoneNumber),
+        notes: String(ct?.notes ?? '').trim().slice(0, 200),
+        primaryContact: Boolean(ct?.primaryContact)
+      }))
+      .filter((ct) => ct.phoneNumber.length > 0);
+
+    const doseLogs = {};
+    if (parsed.doseLogs && typeof parsed.doseLogs === 'object' && !Array.isArray(parsed.doseLogs)) {
+      const entries = Object.entries(parsed.doseLogs).slice(0, 1000);
+      for (const [key, val] of entries) {
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+        if (!/^[a-zA-Z0-9_-]{1,128}$/.test(key)) continue;
+        const status = val?.status;
+        if (status !== 'TAKEN' && status !== 'SKIPPED' && status !== 'MISSED') continue;
+        doseLogs[key] = {
+          status,
+          caretakerNotified: Boolean(val?.caretakerNotified),
+          caretakerName: String(val?.caretakerName ?? '').trim().slice(0, 80),
+          updatedAt: Number(val?.updatedAt) || Date.now()
+        };
+      }
+    }
+
+    const selectedDateKey = /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.selectedDateKey ?? ''))
+      ? parsed.selectedDateKey
+      : toDateKey(new Date());
+
+    return { selectedPatientId, selectedDateKey, patients, medications, caretakers, doseLogs };
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultState();
-      const parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.patients) || parsed.patients.length === 0) {
-        return defaultState();
-      }
-      if (!parsed.selectedDateKey) parsed.selectedDateKey = toDateKey(new Date());
-      if (!parsed.doseLogs || typeof parsed.doseLogs !== 'object') parsed.doseLogs = {};
-      if (!Array.isArray(parsed.medications)) parsed.medications = [];
-      if (!Array.isArray(parsed.caretakers)) parsed.caretakers = [];
-      return parsed;
+      return sanitizeImportedState(JSON.parse(raw)) || defaultState();
     } catch {
       return defaultState();
     }
@@ -444,22 +541,23 @@
     } else {
       html += `<div class="cards-grid">`;
       for (const ct of caretakers) {
+        const cleanPhone = sanitizePhone(ct.phoneNumber);
         const sampleMsg = formatSms(patient.customSmsTemplate, patient.patientName, 'Medicine', '1 dose', 'now');
-        const smsHref = `sms:${encodeURIComponent(ct.phoneNumber)}?body=${encodeURIComponent(sampleMsg)}`;
-        const telHref = `tel:${encodeURIComponent(ct.phoneNumber)}`;
+        const smsHref = cleanPhone ? `sms:${encodeURIComponent(cleanPhone)}?body=${encodeURIComponent(sampleMsg)}` : '#';
+        const telHref = cleanPhone ? `tel:${encodeURIComponent(cleanPhone)}` : '#';
         html += `
           <div class="card">
             <div class="dose-top">
               <div>
                 <h3 class="med-name">${escapeHtml(ct.name)}</h3>
-                <div class="muted">${escapeHtml(ct.relationship)} • ${escapeHtml(ct.phoneNumber)}</div>
+                <div class="muted">${escapeHtml(ct.relationship)} • ${escapeHtml(cleanPhone || ct.phoneNumber)}</div>
                 ${ct.notes ? `<div class="muted">${escapeHtml(ct.notes)}</div>` : ''}
               </div>
               ${ct.primaryContact ? `<span class="badge badge-taken">Primary</span>` : ''}
             </div>
             <div class="dose-actions" style="margin-top:12px">
-              <a class="btn btn-soft btn-sm" href="${smsHref}">Send SMS</a>
-              <a class="btn btn-outline btn-sm" href="${telHref}">Call</a>
+              ${cleanPhone ? `<a class="btn btn-soft btn-sm" href="${smsHref}">Send SMS</a>` : ''}
+              ${cleanPhone ? `<a class="btn btn-outline btn-sm" href="${telHref}">Call</a>` : ''}
               <button type="button" class="btn btn-outline btn-sm" data-edit-ct="${escapeHtml(ct.id)}">Edit</button>
               <button type="button" class="btn btn-danger btn-sm" data-delete-ct="${escapeHtml(ct.id)}">Remove</button>
             </div>
@@ -504,7 +602,7 @@
         </div>
         <div class="dose-actions" style="margin-top:12px">
           <button type="button" class="btn btn-soft btn-sm" id="editCurrentPatientBtn">Edit Profile</button>
-          ${patient.doctorPhone ? `<a class="btn btn-outline btn-sm" href="tel:${encodeURIComponent(patient.doctorPhone)}">Call Doctor</a>` : ''}
+          ${sanitizePhone(patient.doctorPhone) ? `<a class="btn btn-outline btn-sm" href="tel:${encodeURIComponent(sanitizePhone(patient.doctorPhone))}">Call Doctor</a>` : ''}
           ${state.patients.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" id="deleteCurrentPatientBtn">Delete Patient</button>` : ''}
         </div>
       </div>
@@ -790,6 +888,7 @@
       return;
     }
     const primary = caretakers.find((ct) => ct.primaryContact) || caretakers[0];
+    const cleanPhone = sanitizePhone(primary.phoneNumber);
     const msg = formatSms(patient.customSmsTemplate, patient.patientName, med.name, med.dosage, timeSlot);
     const key = doseLogKey(med.id, state.selectedDateKey, timeSlot);
     state.doseLogs[key] = {
@@ -803,11 +902,11 @@
 
     openModal(`
       <h2 class="section-title" style="margin-bottom:8px">Alert Caretaker</h2>
-      <p class="muted">Marked dose as missed. Choose how to reach <strong>${escapeHtml(primary.name)}</strong> (${escapeHtml(primary.phoneNumber)}):</p>
+      <p class="muted">Marked dose as missed. Choose how to reach <strong>${escapeHtml(primary.name)}</strong> (${escapeHtml(cleanPhone || primary.phoneNumber)}):</p>
       <div class="card" style="background:var(--surface-soft);box-shadow:none">${escapeHtml(msg)}</div>
       <div class="dose-actions">
-        <a class="btn btn-primary" href="sms:${encodeURIComponent(primary.phoneNumber)}?body=${encodeURIComponent(msg)}">Send SMS Alert</a>
-        <a class="btn btn-soft" href="tel:${encodeURIComponent(primary.phoneNumber)}">Call Caretaker</a>
+        ${cleanPhone ? `<a class="btn btn-primary" href="sms:${encodeURIComponent(cleanPhone)}?body=${encodeURIComponent(msg)}">Send SMS Alert</a>` : ''}
+        ${cleanPhone ? `<a class="btn btn-soft" href="tel:${encodeURIComponent(cleanPhone)}">Call Caretaker</a>` : ''}
         <button type="button" class="btn btn-outline" id="closeEscBtn">Done</button>
       </div>
     `);
@@ -984,12 +1083,16 @@
       importInput.addEventListener('change', (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        if (file.size > 2 * 1024 * 1024) {
+          showToast('Backup file too large (max 2 MB)');
+          return;
+        }
         const reader = new FileReader();
         reader.onload = () => {
           try {
-            const imported = JSON.parse(String(reader.result));
-            if (Array.isArray(imported.patients) && imported.patients.length > 0) {
-              state = imported;
+            const sanitized = sanitizeImportedState(JSON.parse(String(reader.result)));
+            if (sanitized) {
+              state = sanitized;
               saveState();
               renderAll();
               showToast('Backup restored');

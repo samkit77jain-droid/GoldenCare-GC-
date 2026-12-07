@@ -79,6 +79,15 @@ class DoseActionReceiver : BroadcastReceiver() {
         val dateKey = intent.getStringExtra(CareDoseAlarmScheduler.EXTRA_DATE_KEY) ?: ""
         val notifId = intent.getIntExtra(CareDoseAlarmScheduler.EXTRA_NOTIFICATION_ID, 0)
 
+        if (actionType !in setOf(
+                CareDoseAlarmScheduler.ACTION_TAKE,
+                CareDoseAlarmScheduler.ACTION_SKIP,
+                CareDoseAlarmScheduler.ACTION_SNOOZE
+            )
+        ) {
+            return
+        }
+
         if (notifId != 0) {
             NotificationManagerCompat.from(context).cancel(notifId)
         }
@@ -260,6 +269,10 @@ class MissedDoseEscalationReceiver : BroadcastReceiver() {
 
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action
+        if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) {
+            return
+        }
         val state = AlarmScheduleStore.loadState(context) ?: return
         CareDoseAlarmScheduler.rescheduleAll(
             context = context,

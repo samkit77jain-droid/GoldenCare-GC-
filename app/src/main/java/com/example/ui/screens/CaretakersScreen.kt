@@ -189,10 +189,22 @@ fun CaretakersScreen(
                         timeSlot = previewMed.scheduleTimes.firstOrNull() ?: "08:00"
                     ),
                     onCall = {
-                        context.startActivity(CareDoseAlarmScheduler.buildCallIntent(context, ct.phoneNumber))
+                        val clean = CareDoseAlarmScheduler.sanitizePhoneNumber(ct.phoneNumber)
+                        if (clean.isNotEmpty()) {
+                            try {
+                                context.startActivity(CareDoseAlarmScheduler.buildCallIntent(context, clean))
+                            } catch (_: Exception) {
+                            }
+                        }
                     },
                     onSms = { msg ->
-                        context.startActivity(CareDoseAlarmScheduler.buildSmsComposerIntent(ct.phoneNumber, msg))
+                        val clean = CareDoseAlarmScheduler.sanitizePhoneNumber(ct.phoneNumber)
+                        if (clean.isNotEmpty()) {
+                            try {
+                                context.startActivity(CareDoseAlarmScheduler.buildSmsComposerIntent(clean, msg))
+                            } catch (_: Exception) {
+                            }
+                        }
                     },
                     onEdit = { onEditCaretaker(ct) },
                     onDelete = { onDeleteCaretaker(ct.id) }

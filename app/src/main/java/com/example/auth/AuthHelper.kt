@@ -221,6 +221,7 @@ fun signOut(
                     if (FirebaseApp.getApps(context).isNotEmpty()) {
                         Firebase.auth.signOut()
                     }
+                    com.example.alarm.AlarmScheduleStore.clearAll(context)
                 } catch (_: Throwable) {
                 }
                 onSignOutComplete()

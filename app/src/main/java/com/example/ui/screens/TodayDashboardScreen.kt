@@ -253,13 +253,16 @@ fun TodayDashboardScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         IconButton(
                                             onClick = {
-                                                val dial = Intent(
-                                                    Intent.ACTION_DIAL,
-                                                    Uri.parse("tel:${Uri.encode(data.profile.doctorPhone)}")
-                                                )
-                                                try {
-                                                    context.startActivity(dial)
-                                                } catch (_: Exception) {
+                                                val clean = com.example.alarm.CareDoseAlarmScheduler.sanitizePhoneNumber(data.profile.doctorPhone)
+                                                if (clean.isNotEmpty()) {
+                                                    val dial = Intent(
+                                                        Intent.ACTION_DIAL,
+                                                        Uri.parse("tel:${Uri.encode(clean)}")
+                                                    )
+                                                    try {
+                                                        context.startActivity(dial)
+                                                    } catch (_: Exception) {
+                                                    }
                                                 }
                                             },
                                             modifier = Modifier.size(28.dp)

@@ -251,11 +251,14 @@ fun ProfileSettingsScreen(
                         if (doctorPhone.isNotBlank()) {
                             OutlinedButton(
                                 onClick = {
-                                    try {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(doctorPhone)}"))
-                                        )
-                                    } catch (_: Exception) {
+                                    val clean = com.example.alarm.CareDoseAlarmScheduler.sanitizePhoneNumber(doctorPhone)
+                                    if (clean.isNotEmpty()) {
+                                        try {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(clean)}"))
+                                            )
+                                        } catch (_: Exception) {
+                                        }
                                     }
                                 }
                             ) {

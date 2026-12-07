@@ -121,10 +121,10 @@ class LocalCareDoseDataSource(
 
     override suspend fun deletePatient(userId: String, patientId: String): Result<Unit> {
         return try {
-            dao.deleteDoseLogsForPatient(patientId)
-            dao.deleteCaretakersForPatient(patientId)
-            dao.deleteMedicationsForPatient(patientId)
-            dao.deletePatientById(patientId)
+            dao.deleteDoseLogsForPatient(userId, patientId)
+            dao.deleteCaretakersForPatient(userId, patientId)
+            dao.deleteMedicationsForPatient(userId, patientId)
+            dao.deletePatientById(userId, patientId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -177,7 +177,7 @@ class LocalCareDoseDataSource(
 
     override suspend fun toggleMedicationActive(userId: String, medId: String, active: Boolean): Result<Unit> {
         return try {
-            dao.updateMedicationActive(medId, active)
+            dao.updateMedicationActive(userId, medId, active)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -188,7 +188,7 @@ class LocalCareDoseDataSource(
 
     override suspend fun adjustMedicationStock(userId: String, medId: String, newStock: Long): Result<Unit> {
         return try {
-            dao.updateMedicationStock(medId, newStock.coerceIn(0L, 10000L))
+            dao.updateMedicationStock(userId, medId, newStock.coerceIn(0L, 10000L))
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -199,7 +199,7 @@ class LocalCareDoseDataSource(
 
     override suspend fun deleteMedication(userId: String, medId: String): Result<Unit> {
         return try {
-            dao.deleteMedicationById(medId)
+            dao.deleteMedicationById(userId, medId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -240,7 +240,7 @@ class LocalCareDoseDataSource(
                 )
             )
             if (makePrimary) {
-                dao.clearPrimaryCaretakers(patientId, id)
+                dao.clearPrimaryCaretakers(userId, patientId, id)
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -252,7 +252,7 @@ class LocalCareDoseDataSource(
 
     override suspend fun deleteCaretaker(userId: String, caretakerId: String): Result<Unit> {
         return try {
-            dao.deleteCaretakerById(caretakerId)
+            dao.deleteCaretakerById(userId, caretakerId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

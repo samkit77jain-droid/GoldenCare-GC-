@@ -178,8 +178,8 @@ interface LocalCareDao {
     @Query("UPDATE local_patients SET selected = (id = :patientId), updatedAtMillis = :now WHERE userId = :userId")
     suspend fun selectOnlyPatient(userId: String, patientId: String, now: Long = System.currentTimeMillis())
 
-    @Query("DELETE FROM local_patients WHERE id = :patientId")
-    suspend fun deletePatientById(patientId: String)
+    @Query("DELETE FROM local_patients WHERE userId = :userId AND id = :patientId")
+    suspend fun deletePatientById(userId: String, patientId: String)
 
     @Query("SELECT * FROM local_medications WHERE userId = :userId ORDER BY name ASC")
     fun observeMedications(userId: String): Flow<List<LocalMedicationEntity>>
@@ -187,17 +187,17 @@ interface LocalCareDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMedication(entity: LocalMedicationEntity)
 
-    @Query("UPDATE local_medications SET active = :active, updatedAtMillis = :now WHERE id = :medId")
-    suspend fun updateMedicationActive(medId: String, active: Boolean, now: Long = System.currentTimeMillis())
+    @Query("UPDATE local_medications SET active = :active, updatedAtMillis = :now WHERE userId = :userId AND id = :medId")
+    suspend fun updateMedicationActive(userId: String, medId: String, active: Boolean, now: Long = System.currentTimeMillis())
 
-    @Query("UPDATE local_medications SET stockCount = :stock, updatedAtMillis = :now WHERE id = :medId")
-    suspend fun updateMedicationStock(medId: String, stock: Long, now: Long = System.currentTimeMillis())
+    @Query("UPDATE local_medications SET stockCount = :stock, updatedAtMillis = :now WHERE userId = :userId AND id = :medId")
+    suspend fun updateMedicationStock(userId: String, medId: String, stock: Long, now: Long = System.currentTimeMillis())
 
-    @Query("DELETE FROM local_medications WHERE id = :medId")
-    suspend fun deleteMedicationById(medId: String)
+    @Query("DELETE FROM local_medications WHERE userId = :userId AND id = :medId")
+    suspend fun deleteMedicationById(userId: String, medId: String)
 
-    @Query("DELETE FROM local_medications WHERE patientId = :patientId")
-    suspend fun deleteMedicationsForPatient(patientId: String)
+    @Query("DELETE FROM local_medications WHERE userId = :userId AND patientId = :patientId")
+    suspend fun deleteMedicationsForPatient(userId: String, patientId: String)
 
     @Query("SELECT * FROM local_caretakers WHERE userId = :userId ORDER BY primaryContact DESC, name ASC")
     fun observeCaretakers(userId: String): Flow<List<LocalCaretakerEntity>>
@@ -205,14 +205,14 @@ interface LocalCareDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCaretaker(entity: LocalCaretakerEntity)
 
-    @Query("UPDATE local_caretakers SET primaryContact = 0, updatedAtMillis = :now WHERE patientId = :patientId AND id != :keepId")
-    suspend fun clearPrimaryCaretakers(patientId: String, keepId: String, now: Long = System.currentTimeMillis())
+    @Query("UPDATE local_caretakers SET primaryContact = 0, updatedAtMillis = :now WHERE userId = :userId AND patientId = :patientId AND id != :keepId")
+    suspend fun clearPrimaryCaretakers(userId: String, patientId: String, keepId: String, now: Long = System.currentTimeMillis())
 
-    @Query("DELETE FROM local_caretakers WHERE id = :caretakerId")
-    suspend fun deleteCaretakerById(caretakerId: String)
+    @Query("DELETE FROM local_caretakers WHERE userId = :userId AND id = :caretakerId")
+    suspend fun deleteCaretakerById(userId: String, caretakerId: String)
 
-    @Query("DELETE FROM local_caretakers WHERE patientId = :patientId")
-    suspend fun deleteCaretakersForPatient(patientId: String)
+    @Query("DELETE FROM local_caretakers WHERE userId = :userId AND patientId = :patientId")
+    suspend fun deleteCaretakersForPatient(userId: String, patientId: String)
 
     @Query("SELECT * FROM local_dose_logs WHERE userId = :userId ORDER BY dateKey DESC, scheduledTime DESC")
     fun observeDoseLogs(userId: String): Flow<List<LocalDoseLogEntity>>
@@ -220,8 +220,8 @@ interface LocalCareDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDoseLog(entity: LocalDoseLogEntity)
 
-    @Query("DELETE FROM local_dose_logs WHERE patientId = :patientId")
-    suspend fun deleteDoseLogsForPatient(patientId: String)
+    @Query("DELETE FROM local_dose_logs WHERE userId = :userId AND patientId = :patientId")
+    suspend fun deleteDoseLogsForPatient(userId: String, patientId: String)
 }
 
 @Database(

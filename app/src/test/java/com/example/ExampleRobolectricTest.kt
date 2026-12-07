@@ -154,4 +154,44 @@ class ExampleRobolectricTest {
             }
         }
     }
+
+    @Test
+    fun `phone number sanitizer blocks ussd and dialer control characters`() {
+        assertEquals("+919876543210", CareDoseAlarmScheduler.sanitizePhoneNumber("+91 98765-43210"))
+        assertEquals("9876543210", CareDoseAlarmScheduler.sanitizePhoneNumber("(987) 654-3210"))
+        assertEquals("", CareDoseAlarmScheduler.sanitizePhoneNumber("*#21#"))
+        assertEquals("", CareDoseAlarmScheduler.sanitizePhoneNumber("+919876543210;123"))
+        assertEquals("", CareDoseAlarmScheduler.sanitizePhoneNumber("12"))
+    }
+
+    @Test
+    fun `alarm schedule store clearAll wipes cached patient and caretaker records`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        AlarmScheduleStore.saveState(
+            context,
+            "user_1",
+            listOf(PatientProfile(id = "pat_1", userId = "user_1", patientName = "Asha")),
+            emptyList(),
+            listOf(Caretaker(id = "ct_1", userId = "user_1", patientId = "pat_1", name = "Rohan", phoneNumber = "+919876543210"))
+        )
+        assertEquals("Asha", AlarmScheduleStore.loadState(context)?.patients?.firstOrNull()?.patientName)
+        AlarmScheduleStore.clearAll(context)
+        assertEquals(null, AlarmScheduleStore.loadState(context))
+    }
+
+    @Test
+    fun `local room data source prevents cross-user deletion`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, LocalCareDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val source = LocalCareDoseDataSource(db.localCareDao())
+            val patientId = source.ensureDefaultPatient(LOCAL_GUEST_UID, "Meera").getOrThrow()
+            source.deletePatient("other_user_id", patientId).getOrThrow()
+            assertEquals("Meera", source.observePatients(LOCAL_GUEST_UID).first().first().patientName)
+        } finally {
+            db.close()
+        }
+    }
 }
