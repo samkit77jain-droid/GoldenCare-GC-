@@ -251,9 +251,12 @@ fun ProfileSettingsScreen(
                         if (doctorPhone.isNotBlank()) {
                             OutlinedButton(
                                 onClick = {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(doctorPhone)}"))
-                                    )
+                                    try {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(doctorPhone)}"))
+                                        )
+                                    } catch (_: Exception) {
+                                    }
                                 }
                             ) {
                                 Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))

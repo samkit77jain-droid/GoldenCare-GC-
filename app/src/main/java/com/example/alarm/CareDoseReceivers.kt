@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
+import com.example.auth.safeFirebaseAuth
 import com.example.data.CareDoseRepository
 import com.example.data.LOCAL_GUEST_UID
 import com.example.local.LocalCareDatabase
@@ -13,8 +14,6 @@ import com.example.model.DoseLog
 import com.example.model.DoseStatus
 import com.example.model.EscalationChannel
 import com.example.model.buildDoseLogId
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -114,14 +113,14 @@ class DoseActionReceiver : BroadcastReceiver() {
         CareDoseAlarmScheduler.cancelMissedDoseEscalation(context, medId, dateKey, timeSlot)
 
         val state = AlarmScheduleStore.loadState(context)
-        val uid = Firebase.auth.currentUser?.uid ?: state?.userId ?: ""
+        val uid = safeFirebaseAuth(context)?.currentUser?.uid ?: state?.userId ?: ""
         val resolvedPatientId = patientId.ifBlank { state?.patients?.firstOrNull()?.id ?: "" }
         if (uid.isBlank() || resolvedPatientId.isBlank()) return
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val activeUid = Firebase.auth.currentUser?.uid
+                val activeUid = safeFirebaseAuth(context)?.currentUser?.uid
                 val doseLog = DoseLog(
                     id = doseKey,
                     userId = activeUid ?: uid,
@@ -209,7 +208,7 @@ class MissedDoseEscalationReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val activeUid = Firebase.auth.currentUser?.uid
+                val activeUid = safeFirebaseAuth(context)?.currentUser?.uid
                 val doseLog = DoseLog(
                     id = doseKey,
                     userId = activeUid ?: uid,

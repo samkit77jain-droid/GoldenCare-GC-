@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0F6B66" />
+  <title>Goldencare — Medication &amp; Caretaker Companion</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="./icon.svg" alt="Goldencare logo" />
+          <div>
+            <h1 class="brand-title">Goldencare</h1>
+            <p class="brand-sub" id="topbarSubtitle">Medication &amp; Caretaker Companion</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="pill-btn" id="langToggleBtn">EN / हिं</button>
+          <button type="button" class="pill-btn" id="installPwaBtn" hidden>Install App</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <div id="patientStrip" class="patient-strip" aria-label="Patients"></div>
+      <div id="appContent"></div>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <div class="bottom-nav-inner">
+        <button type="button" class="nav-item active" data-tab="today">
+          <span class="nav-icon" aria-hidden="true">&#128197;</span>
+          <span data-nav-label="today">Today</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="medicines">
+          <span class="nav-icon" aria-hidden="true">&#128138;</span>
+          <span data-nav-label="medicines">Medicines</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="caretakers">
+          <span class="nav-icon" aria-hidden="true">&#128222;</span>
+          <span data-nav-label="caretakers">Caretakers</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="patients">
+          <span class="nav-icon" aria-hidden="true">&#128100;</span>
+          <span data-nav-label="patients">Patients</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

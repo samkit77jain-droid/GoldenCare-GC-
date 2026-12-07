@@ -274,7 +274,7 @@ fun CareDoseMainScreen(
                                         )
                                         Spacer(Modifier.size(12.dp))
                                         Button(onClick = {
-                                            signOut(credentialManager, scope, onSignedOut)
+                                            signOut(context, credentialManager, scope, onSignedOut)
                                         }) {
                                             Text("Sign Out & Retry")
                                         }
@@ -417,7 +417,7 @@ fun CareDoseMainScreen(
                                                 if (isGuestMode) {
                                                     onSignedOut()
                                                 } else {
-                                                    signOut(credentialManager, scope, onSignedOut)
+                                                    signOut(context, credentialManager, scope, onSignedOut)
                                                 }
                                             }
                                         )

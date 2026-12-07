@@ -257,7 +257,10 @@ fun TodayDashboardScreen(
                                                     Intent.ACTION_DIAL,
                                                     Uri.parse("tel:${Uri.encode(data.profile.doctorPhone)}")
                                                 )
-                                                context.startActivity(dial)
+                                                try {
+                                                    context.startActivity(dial)
+                                                } catch (_: Exception) {
+                                                }
                                             },
                                             modifier = Modifier.size(28.dp)
                                         ) {

@@ -1,0 +1,1079 @@
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'goldencare_web_state_v1';
+  const DEFAULT_SMS_TEMPLATE =
+    'Goldencare Alert: {patient} missed {medicine} ({dosage}) scheduled at {time}. Please check on them.';
+
+  const FORMS = ['Tablet', 'Capsule', 'Syrup', 'Injection', 'Drops', 'Inhaler', 'Cream'];
+  const MEALS = ['Before food', 'After food', 'With food', 'Empty stomach', 'Anytime'];
+  const COLORS = ['#0F6B66', '#2563EB', '#D97706', '#DC2626', '#7C3AED', '#059669'];
+
+  const COPY = {
+    en: {
+      subtitle: 'Medication & Caretaker Companion',
+      nav: { today: 'Today', medicines: 'Medicines', caretakers: 'Caretakers', patients: 'Patients' },
+      hello: (n) => `Hello, ${n}`,
+      taken: 'Taken',
+      missed: 'Missed',
+      skipped: 'Skipped',
+      pending: 'Upcoming',
+      dueNow: 'Past Grace Period',
+      take: 'Mark Taken',
+      skip: 'Skip',
+      alertCaretaker: 'Alert Caretaker',
+      addMedicine: '+ Add Medicine',
+      addCaretaker: '+ Add Caretaker',
+      addPatient: '+ Add Patient',
+      emptyMeds: 'No medicines added for this patient yet.',
+      emptyToday: 'No scheduled doses for this day.',
+      emptyCaretakers: 'Add a family member or caretaker for missed-dose alerts.',
+      browserNote: 'Web reminders work while this page is open. SMS & Call buttons open your phone app with the alert pre-filled.'
+    },
+    hi: {
+      subtitle: 'दवाई और केयरटेकर साथी',
+      nav: { today: 'आज की खुराक', medicines: 'दवाइयाँ', caretakers: 'केयरटेकर', patients: 'मरीज़' },
+      hello: (n) => `नमस्ते, ${n}`,
+      taken: 'ली गई',
+      missed: 'मिस हुई',
+      skipped: 'छोड़ी गई',
+      pending: 'बाकी',
+      dueNow: 'समय निकल गया',
+      take: 'ली गई',
+      skip: 'छोड़ें',
+      alertCaretaker: 'केयरटेकर को अलर्ट',
+      addMedicine: '+ नई दवाई जोड़ें',
+      addCaretaker: '+ केयरटेकर जोड़ें',
+      addPatient: '+ मरीज़ जोड़ें',
+      emptyMeds: 'इस मरीज़ के लिए अभी कोई दवाई नहीं जुड़ी है।',
+      emptyToday: 'इस दिन के लिए कोई दवाई निर्धारित नहीं है।',
+      emptyCaretakers: 'मिस डोज़ अलर्ट के लिए परिवार के सदस्य या केयरटेकर को जोड़ें।',
+      browserNote: 'वेब रिमाइंडर पेज खुले रहने पर काम करते हैं। SMS और कॉल बटन आपके फोन में संदेश तैयार कर देते हैं।'
+    }
+  };
+
+  function uid(prefix) {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function toDateKey(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function defaultState() {
+    const patId = uid('pat');
+    return {
+      selectedPatientId: patId,
+      selectedDateKey: toDateKey(new Date()),
+      patients: [
+        {
+          id: patId,
+          patientName: 'Self / Family',
+          patientAge: '',
+          conditionName: '',
+          doctorName: '',
+          doctorPhone: '',
+          clinicName: '',
+          gracePeriodMinutes: 15,
+          customSmsTemplate: DEFAULT_SMS_TEMPLATE,
+          languageCode: 'en'
+        }
+      ],
+      medications: [],
+      caretakers: [],
+      doseLogs: {}
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return defaultState();
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.patients) || parsed.patients.length === 0) {
+        return defaultState();
+      }
+      if (!parsed.selectedDateKey) parsed.selectedDateKey = toDateKey(new Date());
+      if (!parsed.doseLogs || typeof parsed.doseLogs !== 'object') parsed.doseLogs = {};
+      if (!Array.isArray(parsed.medications)) parsed.medications = [];
+      if (!Array.isArray(parsed.caretakers)) parsed.caretakers = [];
+      return parsed;
+    } catch {
+      return defaultState();
+    }
+  }
+
+  let state = loadState();
+  let currentTab = 'today';
+  let deferredInstallPrompt = null;
+  let lastNotifiedKey = '';
+
+  function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  function activePatient() {
+    return state.patients.find((p) => p.id === state.selectedPatientId) || state.patients[0];
+  }
+
+  function langCopy() {
+    const pat = activePatient();
+    return pat && pat.languageCode === 'hi' ? COPY.hi : COPY.en;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function showToast(msg) {
+    const root = document.getElementById('toastRoot');
+    root.innerHTML = `<div class="toast">${escapeHtml(msg)}</div>`;
+    setTimeout(() => {
+      root.innerHTML = '';
+    }, 2800);
+  }
+
+  function formatSms(template, patName, medName, dosage, timeSlot) {
+    return (template || DEFAULT_SMS_TEMPLATE)
+      .replace(/\{patient\}/g, patName || 'Patient')
+      .replace(/\{medicine\}/g, medName || 'Medicine')
+      .replace(/\{dosage\}/g, dosage || '')
+      .replace(/\{time\}/g, timeSlot || '');
+  }
+
+  function doseLogKey(medId, dateKey, timeSlot) {
+    return `${medId}_${dateKey}_${timeSlot.replace(':', '')}`;
+  }
+
+  function isPastDueGrace(dateKey, timeSlot, graceMinutes) {
+    const todayKey = toDateKey(new Date());
+    if (dateKey < todayKey) return true;
+    if (dateKey > todayKey) return false;
+    const [hh, mm] = timeSlot.split(':').map((n) => parseInt(n, 10));
+    if (Number.isNaN(hh) || Number.isNaN(mm)) return false;
+    const now = new Date();
+    const due = new Date();
+    due.setHours(hh, mm + Number(graceMinutes || 15), 0, 0);
+    return now.getTime() >= due.getTime();
+  }
+
+  function buildScheduledItems(patient) {
+    const meds = state.medications.filter((m) => m.patientId === patient.id && m.active);
+    const items = [];
+    for (const med of meds) {
+      for (const t of med.scheduleTimes || ['08:00']) {
+        const key = doseLogKey(med.id, state.selectedDateKey, t);
+        const log = state.doseLogs[key] || null;
+        items.push({
+          logId: key,
+          med,
+          timeSlot: t,
+          dateKey: state.selectedDateKey,
+          log,
+          pastDue: !log && isPastDueGrace(state.selectedDateKey, t, patient.gracePeriodMinutes)
+        });
+      }
+    }
+    items.sort((a, b) => a.timeSlot.localeCompare(b.timeSlot));
+    return items;
+  }
+
+  function renderPatientStrip() {
+    const strip = document.getElementById('patientStrip');
+    const c = langCopy();
+    strip.innerHTML =
+      state.patients
+        .map(
+          (p) => `
+        <button type="button" class="patient-chip ${p.id === state.selectedPatientId ? 'active' : ''}" data-select-patient="${escapeHtml(p.id)}">
+          <span>&#128100;</span>
+          <span>${escapeHtml(p.patientName)}</span>
+        </button>`
+        )
+        .join('') +
+      `<button type="button" class="patient-chip" id="quickAddPatientBtn">${escapeHtml(c.addPatient)}</button>`;
+
+    strip.querySelectorAll('[data-select-patient]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedPatientId = btn.getAttribute('data-select-patient');
+        saveState();
+        renderAll();
+      });
+    });
+    document.getElementById('quickAddPatientBtn').addEventListener('click', () => openPatientModal(null));
+  }
+
+  function renderNavAndHeader() {
+    const c = langCopy();
+    document.getElementById('topbarSubtitle').textContent = c.subtitle;
+    document.querySelectorAll('.nav-item').forEach((btn) => {
+      const tab = btn.getAttribute('data-tab');
+      btn.classList.toggle('active', tab === currentTab);
+      const lbl = btn.querySelector('[data-nav-label]');
+      if (lbl && c.nav[tab]) lbl.textContent = c.nav[tab];
+    });
+  }
+
+  function renderDateStrip() {
+    const days = [];
+    const base = new Date();
+    for (let offset = -2; offset <= 4; offset++) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + offset);
+      days.push({
+        key: toDateKey(d),
+        dow: d.toLocaleDateString(undefined, { weekday: 'short' }),
+        day: d.getDate()
+      });
+    }
+    return `
+      <div class="date-strip">
+        ${days
+          .map(
+            (d) => `
+          <button type="button" class="date-btn ${d.key === state.selectedDateKey ? 'active' : ''}" data-date-key="${d.key}">
+            <span class="date-dow">${escapeHtml(d.dow)}</span>
+            <span class="date-day">${d.day}</span>
+          </button>`
+          )
+          .join('')}
+      </div>
+    `;
+  }
+
+  function renderToday(patient, c) {
+    const items = buildScheduledItems(patient);
+    const takenCount = items.filter((i) => i.log?.status === 'TAKEN').length;
+    const dueCount = items.filter((i) => i.pastDue || i.log?.status === 'MISSED').length;
+    const totalCount = items.length;
+    const patientMeds = state.medications.filter((m) => m.patientId === patient.id);
+    const lowStockMeds = patientMeds.filter((m) => m.active && Number(m.stockCount) <= Number(m.refillThreshold));
+    const caretakers = state.caretakers.filter((ct) => ct.patientId === patient.id);
+
+    const notifSupported = 'Notification' in window;
+    const notifGranted = notifSupported && Notification.permission === 'granted';
+
+    let html = `
+      <div class="card hero-card">
+        <div class="hero-row">
+          <div>
+            <h2 class="hero-title">${escapeHtml(c.hello(patient.patientName))}</h2>
+            <div class="muted">${escapeHtml(patient.conditionName || 'Daily Medication Plan')}${patient.doctorName ? ' • Dr. ' + escapeHtml(patient.doctorName) : ''}</div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="heroAddMedBtn">${escapeHtml(c.addMedicine)}</button>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-val">${takenCount}/${totalCount}</div>
+            <div class="stat-lbl">${escapeHtml(c.taken)}</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" style="color:${dueCount > 0 ? 'var(--danger)' : 'var(--primary)'}">${dueCount}</div>
+            <div class="stat-lbl">${escapeHtml(c.dueNow)}</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val">${caretakers.length}</div>
+            <div class="stat-lbl">${escapeHtml(c.nav.caretakers)}</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (notifSupported && !notifGranted) {
+      html += `
+        <div class="banner banner-info">
+          <span>Enable browser alerts for on-screen medicine reminders while Goldencare is open.</span>
+          <button type="button" class="btn btn-primary btn-sm" id="enableNotifBtn">Enable Alerts</button>
+        </div>
+      `;
+    }
+
+    if (lowStockMeds.length > 0) {
+      html += `
+        <div class="banner banner-warn">
+          <span>Low stock: ${lowStockMeds.map((m) => `${escapeHtml(m.name)} (${m.stockCount} left)`).join(', ')}</span>
+          <button type="button" class="btn btn-amber btn-sm" id="goMedsRefillBtn">Refill</button>
+        </div>
+      `;
+    }
+
+    html += renderDateStrip();
+
+    if (items.length === 0) {
+      html += `
+        <div class="card empty-state">
+          <p>${escapeHtml(c.emptyToday)}</p>
+          <button type="button" class="btn btn-primary" id="emptyAddMedBtn">${escapeHtml(c.addMedicine)}</button>
+        </div>
+      `;
+      return html;
+    }
+
+    html += `<div class="cards-grid">`;
+    for (const item of items) {
+      const status = item.log ? item.log.status : item.pastDue ? 'DUE' : 'PENDING';
+      let badgeClass = 'badge-pending';
+      let badgeLabel = c.pending;
+      if (status === 'TAKEN') {
+        badgeClass = 'badge-taken';
+        badgeLabel = c.taken;
+      } else if (status === 'SKIPPED') {
+        badgeClass = 'badge-skipped';
+        badgeLabel = c.skipped;
+      } else if (status === 'MISSED') {
+        badgeClass = 'badge-missed';
+        badgeLabel = c.missed;
+      } else if (status === 'DUE') {
+        badgeClass = 'badge-due';
+        badgeLabel = c.dueNow;
+      }
+
+      html += `
+        <div class="card dose-card">
+          <div class="dose-top">
+            <div class="med-ident">
+              <span class="color-dot" style="background:${escapeHtml(item.med.colorHex || '#0F6B66')}"></span>
+              <div>
+                <h3 class="med-name">${escapeHtml(item.med.name)}</h3>
+                <div class="muted">${escapeHtml(item.timeSlot)} • ${escapeHtml(item.med.dosage)} (${escapeHtml(item.med.form)})</div>
+                <div class="muted">${escapeHtml(item.med.mealRelation)} • Stock: ${Number(item.med.stockCount)}</div>
+              </div>
+            </div>
+            <span class="badge ${badgeClass}">${escapeHtml(badgeLabel)}</span>
+          </div>
+          ${item.med.instructions ? `<div class="muted">${escapeHtml(item.med.instructions)}</div>` : ''}
+          <div class="dose-actions">
+            ${
+              status !== 'TAKEN'
+                ? `<button type="button" class="btn btn-success btn-sm" data-dose-action="TAKEN" data-med-id="${escapeHtml(item.med.id)}" data-time="${escapeHtml(item.timeSlot)}">${escapeHtml(c.take)}</button>`
+                : ''
+            }
+            ${
+              status !== 'SKIPPED' && status !== 'TAKEN'
+                ? `<button type="button" class="btn btn-outline btn-sm" data-dose-action="SKIPPED" data-med-id="${escapeHtml(item.med.id)}" data-time="${escapeHtml(item.timeSlot)}">${escapeHtml(c.skip)}</button>`
+                : ''
+            }
+            ${
+              status === 'DUE' || status === 'MISSED'
+                ? `<button type="button" class="btn btn-danger btn-sm" data-escalate-med="${escapeHtml(item.med.id)}" data-time="${escapeHtml(item.timeSlot)}">${escapeHtml(c.alertCaretaker)}</button>`
+                : ''
+            }
+          </div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+    return html;
+  }
+
+  function renderMedicines(patient, c) {
+    const meds = state.medications.filter((m) => m.patientId === patient.id);
+    let html = `
+      <div class="section-header">
+        <h2 class="section-title">${escapeHtml(c.nav.medicines)} (${meds.length})</h2>
+        <button type="button" class="btn btn-primary btn-sm" id="addMedBtn">${escapeHtml(c.addMedicine)}</button>
+      </div>
+    `;
+    if (meds.length === 0) {
+      html += `
+        <div class="card empty-state">
+          <p>${escapeHtml(c.emptyMeds)}</p>
+          <button type="button" class="btn btn-primary" id="emptyMedsAddBtn">${escapeHtml(c.addMedicine)}</button>
+        </div>
+      `;
+      return html;
+    }
+
+    html += `<div class="cards-grid">`;
+    for (const m of meds) {
+      const low = m.active && Number(m.stockCount) <= Number(m.refillThreshold);
+      html += `
+        <div class="card">
+          <div class="dose-top">
+            <div class="med-ident">
+              <span class="color-dot" style="background:${escapeHtml(m.colorHex || '#0F6B66')}"></span>
+              <div>
+                <h3 class="med-name">${escapeHtml(m.name)}</h3>
+                <div class="muted">${escapeHtml(m.dosage)} • ${escapeHtml(m.form)} • ${escapeHtml(m.mealRelation)}</div>
+                <div class="muted">Times: ${(m.scheduleTimes || []).map(escapeHtml).join(', ')}</div>
+                <div class="muted">Stock: <strong>${Number(m.stockCount)}</strong>${low ? ' (Low stock!)' : ''}</div>
+              </div>
+            </div>
+            <span class="badge ${m.active ? 'badge-taken' : 'badge-skipped'}">${m.active ? 'Active' : 'Paused'}</span>
+          </div>
+          <div class="dose-actions" style="margin-top:12px">
+            <button type="button" class="btn btn-soft btn-sm" data-refill-med="${escapeHtml(m.id)}">+10 Refill</button>
+            <button type="button" class="btn btn-outline btn-sm" data-edit-med="${escapeHtml(m.id)}">Edit</button>
+            <button type="button" class="btn btn-outline btn-sm" data-toggle-med="${escapeHtml(m.id)}">${m.active ? 'Pause' : 'Resume'}</button>
+            <button type="button" class="btn btn-danger btn-sm" data-delete-med="${escapeHtml(m.id)}">Delete</button>
+          </div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+    return html;
+  }
+
+  function renderCaretakers(patient, c) {
+    const caretakers = state.caretakers.filter((ct) => ct.patientId === patient.id);
+    let html = `
+      <div class="banner banner-info">
+        <span>${escapeHtml(c.browserNote)}</span>
+      </div>
+      <div class="section-header">
+        <h2 class="section-title">${escapeHtml(c.nav.caretakers)} (${caretakers.length})</h2>
+        <button type="button" class="btn btn-primary btn-sm" id="addCaretakerBtn">${escapeHtml(c.addCaretaker)}</button>
+      </div>
+    `;
+
+    if (caretakers.length === 0) {
+      html += `
+        <div class="card empty-state">
+          <p>${escapeHtml(c.emptyCaretakers)}</p>
+          <button type="button" class="btn btn-primary" id="emptyCtAddBtn">${escapeHtml(c.addCaretaker)}</button>
+        </div>
+      `;
+    } else {
+      html += `<div class="cards-grid">`;
+      for (const ct of caretakers) {
+        const sampleMsg = formatSms(patient.customSmsTemplate, patient.patientName, 'Medicine', '1 dose', 'now');
+        const smsHref = `sms:${encodeURIComponent(ct.phoneNumber)}?body=${encodeURIComponent(sampleMsg)}`;
+        const telHref = `tel:${encodeURIComponent(ct.phoneNumber)}`;
+        html += `
+          <div class="card">
+            <div class="dose-top">
+              <div>
+                <h3 class="med-name">${escapeHtml(ct.name)}</h3>
+                <div class="muted">${escapeHtml(ct.relationship)} • ${escapeHtml(ct.phoneNumber)}</div>
+                ${ct.notes ? `<div class="muted">${escapeHtml(ct.notes)}</div>` : ''}
+              </div>
+              ${ct.primaryContact ? `<span class="badge badge-taken">Primary</span>` : ''}
+            </div>
+            <div class="dose-actions" style="margin-top:12px">
+              <a class="btn btn-soft btn-sm" href="${smsHref}">Send SMS</a>
+              <a class="btn btn-outline btn-sm" href="${telHref}">Call</a>
+              <button type="button" class="btn btn-outline btn-sm" data-edit-ct="${escapeHtml(ct.id)}">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" data-delete-ct="${escapeHtml(ct.id)}">Remove</button>
+            </div>
+          </div>
+        `;
+      }
+      html += `</div>`;
+    }
+
+    html += `
+      <div class="card" style="margin-top:14px">
+        <h3 class="section-title" style="margin-bottom:10px">Missed-Dose Escalation Template</h3>
+        <div class="form-group">
+          <label for="graceInput">Grace period (minutes before missed-dose alert)</label>
+          <input id="graceInput" type="number" min="1" max="180" class="form-control" value="${Number(patient.gracePeriodMinutes || 15)}" />
+        </div>
+        <div class="form-group">
+          <label for="templateInput">SMS Alert Message ({patient}, {medicine}, {dosage}, {time})</label>
+          <textarea id="templateInput" rows="3" class="form-control">${escapeHtml(patient.customSmsTemplate || DEFAULT_SMS_TEMPLATE)}</textarea>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="saveEscalationBtn">Save Alert Settings</button>
+      </div>
+    `;
+    return html;
+  }
+
+  function renderPatients(patient, c) {
+    let html = `
+      <div class="section-header">
+        <h2 class="section-title">${escapeHtml(c.nav.patients)} &amp; Backup</h2>
+        <button type="button" class="btn btn-primary btn-sm" id="addPatientTabBtn">${escapeHtml(c.addPatient)}</button>
+      </div>
+      <div class="card">
+        <div class="dose-top">
+          <div>
+            <h3 class="med-name">${escapeHtml(patient.patientName)}</h3>
+            <div class="muted">Age: ${escapeHtml(patient.patientAge || '—')} • Condition: ${escapeHtml(patient.conditionName || '—')}</div>
+            <div class="muted">Doctor: ${escapeHtml(patient.doctorName || '—')}${patient.doctorPhone ? ' • ' + escapeHtml(patient.doctorPhone) : ''}</div>
+            <div class="muted">Clinic: ${escapeHtml(patient.clinicName || '—')}</div>
+          </div>
+          <span class="badge badge-pending">Active Profile</span>
+        </div>
+        <div class="dose-actions" style="margin-top:12px">
+          <button type="button" class="btn btn-soft btn-sm" id="editCurrentPatientBtn">Edit Profile</button>
+          ${patient.doctorPhone ? `<a class="btn btn-outline btn-sm" href="tel:${encodeURIComponent(patient.doctorPhone)}">Call Doctor</a>` : ''}
+          ${state.patients.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" id="deleteCurrentPatientBtn">Delete Patient</button>` : ''}
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="section-title" style="margin-bottom:8px">Save or Move Your Data (JSON Backup)</h3>
+        <p class="muted" style="margin-top:0">All Goldencare Web records stay saved in this browser. Export a backup file anytime to transfer to another device.</p>
+        <div class="dose-actions">
+          <button type="button" class="btn btn-soft btn-sm" id="exportDataBtn">Export Backup</button>
+          <label class="btn btn-outline btn-sm" for="importDataInput" style="cursor:pointer">Import Backup</label>
+          <input id="importDataInput" type="file" accept="application/json" hidden />
+        </div>
+      </div>
+    `;
+    return html;
+  }
+
+  function openModal(html) {
+    const root = document.getElementById('modalRoot');
+    root.innerHTML = `<div class="modal-backdrop" id="modalBackdrop"><div class="modal-sheet">${html}</div></div>`;
+    document.getElementById('modalBackdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'modalBackdrop') closeModal();
+    });
+  }
+
+  function closeModal() {
+    document.getElementById('modalRoot').innerHTML = '';
+  }
+
+  function openMedModal(existing) {
+    const patient = activePatient();
+    const m = existing || {
+      name: '',
+      dosage: '1 tablet',
+      form: 'Tablet',
+      colorHex: '#0F6B66',
+      mealRelation: 'After food',
+      scheduleTimes: ['08:00'],
+      stockCount: 30,
+      refillThreshold: 5,
+      instructions: ''
+    };
+    openModal(`
+      <h2 class="section-title" style="margin-bottom:12px">${existing ? 'Edit Medicine' : 'Add Medicine'}</h2>
+      <form id="medForm">
+        <div class="form-group">
+          <label>Medicine Name *</label>
+          <input required name="name" class="form-control" value="${escapeHtml(m.name)}" placeholder="e.g. Metformin" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Dosage</label>
+            <input name="dosage" class="form-control" value="${escapeHtml(m.dosage)}" placeholder="500 mg" />
+          </div>
+          <div class="form-group">
+            <label>Form</label>
+            <select name="form" class="form-control">
+              ${FORMS.map((f) => `<option value="${f}" ${f === m.form ? 'selected' : ''}>${f}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Meal Timing</label>
+            <select name="mealRelation" class="form-control">
+              ${MEALS.map((ml) => `<option value="${ml}" ${ml === m.mealRelation ? 'selected' : ''}>${ml}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Color Tag</label>
+            <select name="colorHex" class="form-control">
+              ${COLORS.map((col, idx) => `<option value="${col}" ${col === m.colorHex ? 'selected' : ''}>Color ${idx + 1}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Schedule Times (comma-separated 24h, e.g. 08:00, 20:00)</label>
+          <input name="times" class="form-control" value="${escapeHtml((m.scheduleTimes || ['08:00']).join(', '))}" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Current Stock</label>
+            <input name="stockCount" type="number" min="0" class="form-control" value="${Number(m.stockCount ?? 30)}" />
+          </div>
+          <div class="form-group">
+            <label>Refill Alert At</label>
+            <input name="refillThreshold" type="number" min="0" class="form-control" value="${Number(m.refillThreshold ?? 5)}" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Notes / Instructions</label>
+          <input name="instructions" class="form-control" value="${escapeHtml(m.instructions || '')}" placeholder="Take with warm water" />
+        </div>
+        <div class="dose-actions" style="margin-top:14px">
+          <button type="submit" class="btn btn-primary">Save Medicine</button>
+          <button type="button" class="btn btn-outline" id="cancelModalBtn">Cancel</button>
+        </div>
+      </form>
+    `);
+    document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+    document.getElementById('medForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const timesRaw = String(fd.get('times') || '08:00')
+        .split(',')
+        .map((t) => t.trim())
+        .filter((t) => /^\d{1,2}:\d{2}$/.test(t))
+        .map((t) => (t.length === 4 ? '0' + t : t));
+      const payload = {
+        id: existing ? existing.id : uid('med'),
+        patientId: patient.id,
+        name: String(fd.get('name')).trim(),
+        dosage: String(fd.get('dosage') || '1 dose').trim(),
+        form: String(fd.get('form') || 'Tablet'),
+        mealRelation: String(fd.get('mealRelation') || 'After food'),
+        colorHex: String(fd.get('colorHex') || '#0F6B66'),
+        scheduleTimes: timesRaw.length ? timesRaw : ['08:00'],
+        stockCount: Math.max(0, parseInt(fd.get('stockCount'), 10) || 0),
+        refillThreshold: Math.max(0, parseInt(fd.get('refillThreshold'), 10) || 5),
+        instructions: String(fd.get('instructions') || '').trim(),
+        active: existing ? existing.active : true
+      };
+      if (existing) {
+        state.medications = state.medications.map((item) => (item.id === existing.id ? payload : item));
+      } else {
+        state.medications.push(payload);
+      }
+      saveState();
+      closeModal();
+      renderAll();
+      showToast('Medicine saved');
+    });
+  }
+
+  function openCaretakerModal(existing) {
+    const patient = activePatient();
+    const ct = existing || { name: '', relationship: 'Family', phoneNumber: '', primaryContact: true, notes: '' };
+    openModal(`
+      <h2 class="section-title" style="margin-bottom:12px">${existing ? 'Edit Caretaker' : 'Add Caretaker'}</h2>
+      <form id="ctForm">
+        <div class="form-group">
+          <label>Name *</label>
+          <input required name="name" class="form-control" value="${escapeHtml(ct.name)}" placeholder="e.g. Priya Sharma" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Relationship</label>
+            <input name="relationship" class="form-control" value="${escapeHtml(ct.relationship)}" placeholder="Daughter / Son" />
+          </div>
+          <div class="form-group">
+            <label>Phone Number *</label>
+            <input required name="phoneNumber" type="tel" class="form-control" value="${escapeHtml(ct.phoneNumber)}" placeholder="+919876543210" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Notes</label>
+          <input name="notes" class="form-control" value="${escapeHtml(ct.notes || '')}" placeholder="Lives nearby" />
+        </div>
+        <label class="check-row">
+          <input type="checkbox" name="primaryContact" ${ct.primaryContact ? 'checked' : ''} />
+          <span>Primary emergency contact</span>
+        </label>
+        <div class="dose-actions" style="margin-top:14px">
+          <button type="submit" class="btn btn-primary">Save Caretaker</button>
+          <button type="button" class="btn btn-outline" id="cancelModalBtn">Cancel</button>
+        </div>
+      </form>
+    `);
+    document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+    document.getElementById('ctForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const isPrimary = fd.get('primaryContact') === 'on';
+      const payload = {
+        id: existing ? existing.id : uid('ct'),
+        patientId: patient.id,
+        name: String(fd.get('name')).trim(),
+        relationship: String(fd.get('relationship') || 'Family').trim(),
+        phoneNumber: String(fd.get('phoneNumber')).trim(),
+        notes: String(fd.get('notes') || '').trim(),
+        primaryContact: isPrimary
+      };
+      if (isPrimary) {
+        state.caretakers = state.caretakers.map((item) =>
+          item.patientId === patient.id ? { ...item, primaryContact: false } : item
+        );
+      }
+      if (existing) {
+        state.caretakers = state.caretakers.map((item) => (item.id === existing.id ? payload : item));
+      } else {
+        state.caretakers.push(payload);
+      }
+      saveState();
+      closeModal();
+      renderAll();
+      showToast('Caretaker saved');
+    });
+  }
+
+  function openPatientModal(existing) {
+    const p = existing || {
+      patientName: '',
+      patientAge: '',
+      conditionName: '',
+      doctorName: '',
+      doctorPhone: '',
+      clinicName: '',
+      gracePeriodMinutes: 15,
+      customSmsTemplate: DEFAULT_SMS_TEMPLATE,
+      languageCode: activePatient()?.languageCode || 'en'
+    };
+    openModal(`
+      <h2 class="section-title" style="margin-bottom:12px">${existing ? 'Edit Patient Profile' : 'Add Patient Profile'}</h2>
+      <form id="patForm">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Patient Name *</label>
+            <input required name="patientName" class="form-control" value="${escapeHtml(p.patientName)}" placeholder="e.g. Dada Ji" />
+          </div>
+          <div class="form-group">
+            <label>Age</label>
+            <input name="patientAge" class="form-control" value="${escapeHtml(p.patientAge || '')}" placeholder="72" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Condition / Care Focus</label>
+          <input name="conditionName" class="form-control" value="${escapeHtml(p.conditionName || '')}" placeholder="Diabetes &amp; BP" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Doctor Name</label>
+            <input name="doctorName" class="form-control" value="${escapeHtml(p.doctorName || '')}" />
+          </div>
+          <div class="form-group">
+            <label>Doctor Phone</label>
+            <input name="doctorPhone" type="tel" class="form-control" value="${escapeHtml(p.doctorPhone || '')}" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Clinic / Hospital</label>
+          <input name="clinicName" class="form-control" value="${escapeHtml(p.clinicName || '')}" />
+        </div>
+        <div class="dose-actions" style="margin-top:14px">
+          <button type="submit" class="btn btn-primary">Save Patient</button>
+          <button type="button" class="btn btn-outline" id="cancelModalBtn">Cancel</button>
+        </div>
+      </form>
+    `);
+    document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+    document.getElementById('patForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const payload = {
+        ...p,
+        id: existing ? existing.id : uid('pat'),
+        patientName: String(fd.get('patientName')).trim(),
+        patientAge: String(fd.get('patientAge') || '').trim(),
+        conditionName: String(fd.get('conditionName') || '').trim(),
+        doctorName: String(fd.get('doctorName') || '').trim(),
+        doctorPhone: String(fd.get('doctorPhone') || '').trim(),
+        clinicName: String(fd.get('clinicName') || '').trim()
+      };
+      if (existing) {
+        state.patients = state.patients.map((item) => (item.id === existing.id ? payload : item));
+      } else {
+        state.patients.push(payload);
+        state.selectedPatientId = payload.id;
+      }
+      saveState();
+      closeModal();
+      renderAll();
+      showToast('Patient saved');
+    });
+  }
+
+  function openEscalationModal(med, timeSlot) {
+    const patient = activePatient();
+    const caretakers = state.caretakers.filter((ct) => ct.patientId === patient.id);
+    if (caretakers.length === 0) {
+      showToast('Add a caretaker first in the Caretakers tab.');
+      currentTab = 'caretakers';
+      renderAll();
+      return;
+    }
+    const primary = caretakers.find((ct) => ct.primaryContact) || caretakers[0];
+    const msg = formatSms(patient.customSmsTemplate, patient.patientName, med.name, med.dosage, timeSlot);
+    const key = doseLogKey(med.id, state.selectedDateKey, timeSlot);
+    state.doseLogs[key] = {
+      status: 'MISSED',
+      caretakerNotified: true,
+      caretakerName: primary.name,
+      updatedAt: Date.now()
+    };
+    saveState();
+    renderAll();
+
+    openModal(`
+      <h2 class="section-title" style="margin-bottom:8px">Alert Caretaker</h2>
+      <p class="muted">Marked dose as missed. Choose how to reach <strong>${escapeHtml(primary.name)}</strong> (${escapeHtml(primary.phoneNumber)}):</p>
+      <div class="card" style="background:var(--surface-soft);box-shadow:none">${escapeHtml(msg)}</div>
+      <div class="dose-actions">
+        <a class="btn btn-primary" href="sms:${encodeURIComponent(primary.phoneNumber)}?body=${encodeURIComponent(msg)}">Send SMS Alert</a>
+        <a class="btn btn-soft" href="tel:${encodeURIComponent(primary.phoneNumber)}">Call Caretaker</a>
+        <button type="button" class="btn btn-outline" id="closeEscBtn">Done</button>
+      </div>
+    `);
+    document.getElementById('closeEscBtn').addEventListener('click', closeModal);
+  }
+
+  function attachTabListeners() {
+    const patient = activePatient();
+
+    document.querySelectorAll('[data-date-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedDateKey = btn.getAttribute('data-date-key');
+        saveState();
+        renderAll();
+      });
+    });
+
+    document.querySelectorAll('[data-dose-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const status = btn.getAttribute('data-dose-action');
+        const medId = btn.getAttribute('data-med-id');
+        const timeSlot = btn.getAttribute('data-time');
+        const key = doseLogKey(medId, state.selectedDateKey, timeSlot);
+        const prev = state.doseLogs[key];
+        state.doseLogs[key] = { status, updatedAt: Date.now() };
+        if (status === 'TAKEN' && prev?.status !== 'TAKEN') {
+          state.medications = state.medications.map((m) =>
+            m.id === medId ? { ...m, stockCount: Math.max(0, Number(m.stockCount) - 1) } : m
+          );
+        }
+        saveState();
+        renderAll();
+        showToast(status === 'TAKEN' ? 'Marked as taken' : 'Dose skipped');
+      });
+    });
+
+    document.querySelectorAll('[data-escalate-med]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const med = state.medications.find((m) => m.id === btn.getAttribute('data-escalate-med'));
+        if (med) openEscalationModal(med, btn.getAttribute('data-time'));
+      });
+    });
+
+    ['heroAddMedBtn', 'emptyAddMedBtn', 'addMedBtn', 'emptyMedsAddBtn'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', () => openMedModal(null));
+    });
+
+    const goRefill = document.getElementById('goMedsRefillBtn');
+    if (goRefill) {
+      goRefill.addEventListener('click', () => {
+        currentTab = 'medicines';
+        renderAll();
+      });
+    }
+
+    const notifBtn = document.getElementById('enableNotifBtn');
+    if (notifBtn && 'Notification' in window) {
+      notifBtn.addEventListener('click', async () => {
+        const perm = await Notification.requestPermission();
+        renderAll();
+        showToast(perm === 'granted' ? 'Browser reminders enabled' : 'Notification permission declined');
+      });
+    }
+
+    document.querySelectorAll('[data-refill-med]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const medId = btn.getAttribute('data-refill-med');
+        state.medications = state.medications.map((m) =>
+          m.id === medId ? { ...m, stockCount: Number(m.stockCount) + 10 } : m
+        );
+        saveState();
+        renderAll();
+        showToast('+10 added to stock');
+      });
+    });
+
+    document.querySelectorAll('[data-edit-med]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const med = state.medications.find((m) => m.id === btn.getAttribute('data-edit-med'));
+        if (med) openMedModal(med);
+      });
+    });
+
+    document.querySelectorAll('[data-toggle-med]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const medId = btn.getAttribute('data-toggle-med');
+        state.medications = state.medications.map((m) => (m.id === medId ? { ...m, active: !m.active } : m));
+        saveState();
+        renderAll();
+      });
+    });
+
+    document.querySelectorAll('[data-delete-med]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const medId = btn.getAttribute('data-delete-med');
+        state.medications = state.medications.filter((m) => m.id !== medId);
+        saveState();
+        renderAll();
+        showToast('Medicine removed');
+      });
+    });
+
+    ['addCaretakerBtn', 'emptyCtAddBtn'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', () => openCaretakerModal(null));
+    });
+
+    document.querySelectorAll('[data-edit-ct]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ct = state.caretakers.find((item) => item.id === btn.getAttribute('data-edit-ct'));
+        if (ct) openCaretakerModal(ct);
+      });
+    });
+
+    document.querySelectorAll('[data-delete-ct]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ctId = btn.getAttribute('data-delete-ct');
+        state.caretakers = state.caretakers.filter((item) => item.id !== ctId);
+        saveState();
+        renderAll();
+        showToast('Caretaker removed');
+      });
+    });
+
+    const saveEscBtn = document.getElementById('saveEscalationBtn');
+    if (saveEscBtn) {
+      saveEscBtn.addEventListener('click', () => {
+        const grace = Math.max(1, parseInt(document.getElementById('graceInput').value, 10) || 15);
+        const tpl = document.getElementById('templateInput').value.trim() || DEFAULT_SMS_TEMPLATE;
+        state.patients = state.patients.map((p) =>
+          p.id === patient.id ? { ...p, gracePeriodMinutes: grace, customSmsTemplate: tpl } : p
+        );
+        saveState();
+        showToast('Alert settings saved');
+      });
+    }
+
+    const addPatBtn = document.getElementById('addPatientTabBtn');
+    if (addPatBtn) addPatBtn.addEventListener('click', () => openPatientModal(null));
+
+    const editPatBtn = document.getElementById('editCurrentPatientBtn');
+    if (editPatBtn) editPatBtn.addEventListener('click', () => openPatientModal(patient));
+
+    const delPatBtn = document.getElementById('deleteCurrentPatientBtn');
+    if (delPatBtn) {
+      delPatBtn.addEventListener('click', () => {
+        if (state.patients.length <= 1) return;
+        state.patients = state.patients.filter((p) => p.id !== patient.id);
+        state.medications = state.medications.filter((m) => m.patientId !== patient.id);
+        state.caretakers = state.caretakers.filter((ct) => ct.patientId !== patient.id);
+        state.selectedPatientId = state.patients[0].id;
+        saveState();
+        renderAll();
+        showToast('Patient deleted');
+      });
+    }
+
+    const exportBtn = document.getElementById('exportDataBtn');
+    if (exportBtn) {
+      exportBtn.addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `goldencare-backup-${toDateKey(new Date())}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    }
+
+    const importInput = document.getElementById('importDataInput');
+    if (importInput) {
+      importInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const imported = JSON.parse(String(reader.result));
+            if (Array.isArray(imported.patients) && imported.patients.length > 0) {
+              state = imported;
+              saveState();
+              renderAll();
+              showToast('Backup restored');
+            } else {
+              showToast('Invalid backup file');
+            }
+          } catch {
+            showToast('Could not read backup file');
+          }
+        };
+        reader.readAsText(file);
+      });
+    }
+  }
+
+  function renderAll() {
+    const patient = activePatient();
+    const c = langCopy();
+    renderNavAndHeader();
+    renderPatientStrip();
+    const content = document.getElementById('appContent');
+    if (currentTab === 'today') content.innerHTML = renderToday(patient, c);
+    else if (currentTab === 'medicines') content.innerHTML = renderMedicines(patient, c);
+    else if (currentTab === 'caretakers') content.innerHTML = renderCaretakers(patient, c);
+    else content.innerHTML = renderPatients(patient, c);
+    attachTabListeners();
+  }
+
+  function checkForegroundReminder() {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const now = new Date();
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const today = toDateKey(now);
+    const stamp = `${today}_${hhmm}`;
+    if (lastNotifiedKey === stamp) return;
+
+    for (const pat of state.patients) {
+      const meds = state.medications.filter((m) => m.patientId === pat.id && m.active);
+      for (const med of meds) {
+        if ((med.scheduleTimes || []).includes(hhmm)) {
+          const log = state.doseLogs[doseLogKey(med.id, today, hhmm)];
+          if (!log) {
+            lastNotifiedKey = stamp;
+            new Notification(`Goldencare: ${pat.patientName}`, {
+              body: `Time for ${med.name} (${med.dosage}) — ${med.mealRelation}`
+            });
+          }
+        }
+      }
+    }
+  }
+
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      currentTab = btn.getAttribute('data-tab');
+      renderAll();
+    });
+  });
+
+  document.getElementById('langToggleBtn').addEventListener('click', () => {
+    const pat = activePatient();
+    const nextLang = pat.languageCode === 'hi' ? 'en' : 'hi';
+    state.patients = state.patients.map((p) => (p.id === pat.id ? { ...p, languageCode: nextLang } : p));
+    saveState();
+    renderAll();
+    showToast(nextLang === 'hi' ? 'भाषा: हिन्दी' : 'Language: English');
+  });
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const installBtn = document.getElementById('installPwaBtn');
+    installBtn.hidden = false;
+    installBtn.onclick = async () => {
+      installBtn.hidden = true;
+      await deferredInstallPrompt.prompt();
+      deferredInstallPrompt = null;
+    };
+  });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  renderAll();
+  setInterval(checkForegroundReminder, 30000);
+})();

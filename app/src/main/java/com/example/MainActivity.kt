@@ -18,13 +18,12 @@ import androidx.credentials.CredentialManager
 import com.example.alarm.CareDoseAlarmScheduler
 import com.example.auth.GuestSessionPrefs
 import com.example.auth.attemptAutoSignIn
+import com.example.auth.safeFirebaseAuth
 import com.example.data.LOCAL_GUEST_UID
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CareDoseMainScreen
 import com.example.ui.theme.CareDoseTheme
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,31 +43,36 @@ fun CareDoseRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val firebaseAuth = remember(context) { safeFirebaseAuth(context) }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var currentUser by remember(firebaseAuth) { mutableStateOf(firebaseAuth?.currentUser) }
     var isGuestMode by remember { mutableStateOf(GuestSessionPrefs.isGuestMode(context)) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-            if (auth.currentUser != null) {
-                GuestSessionPrefs.setGuestMode(context, false)
-                isGuestMode = false
+    DisposableEffect(firebaseAuth) {
+        if (firebaseAuth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+                if (auth.currentUser != null) {
+                    GuestSessionPrefs.setGuestMode(context, false)
+                    isGuestMode = false
+                }
             }
+            firebaseAuth.addAuthStateListener(listener)
+            onDispose { firebaseAuth.removeAuthStateListener(listener) }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    LaunchedEffect(Unit) {
-        if (currentUser == null && !isGuestMode) {
+    LaunchedEffect(firebaseAuth) {
+        if (firebaseAuth != null && currentUser == null && !isGuestMode) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
                 onAuthSuccess = {
                     GuestSessionPrefs.setGuestMode(context, false)
                     isGuestMode = false
-                    currentUser = Firebase.auth.currentUser
+                    currentUser = firebaseAuth.currentUser
                 },
                 onUnauthenticated = { },
                 scope = scope
@@ -82,7 +86,7 @@ fun CareDoseRoot() {
             onAuthSuccess = {
                 GuestSessionPrefs.setGuestMode(context, false)
                 isGuestMode = false
-                currentUser = Firebase.auth.currentUser
+                currentUser = firebaseAuth?.currentUser
             },
             onContinueWithoutSignIn = {
                 GuestSessionPrefs.setGuestMode(context, true)
@@ -101,12 +105,12 @@ fun CareDoseRoot() {
                 onSignedOut = {
                     GuestSessionPrefs.setGuestMode(context, false)
                     isGuestMode = false
-                    currentUser = Firebase.auth.currentUser
+                    currentUser = firebaseAuth?.currentUser
                 },
                 onGoogleSignInSuccess = {
                     GuestSessionPrefs.setGuestMode(context, false)
                     isGuestMode = false
-                    currentUser = Firebase.auth.currentUser
+                    currentUser = firebaseAuth?.currentUser
                 }
             )
         }

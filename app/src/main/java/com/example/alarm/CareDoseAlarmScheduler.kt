@@ -246,7 +246,7 @@ object CareDoseAlarmScheduler {
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_PATIENT)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_goldencare)
             .setContentTitle("Time for $medName")
             .setContentText(subtitle)
             .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
@@ -261,8 +261,8 @@ object CareDoseAlarmScheduler {
 
         try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
-        } catch (se: SecurityException) {
-            Log.w("CareDoseAlarm", "Notification permission missing", se)
+        } catch (e: Exception) {
+            Log.w("CareDoseAlarm", "Unable to post notification", e)
         }
     }
 
@@ -331,7 +331,7 @@ object CareDoseAlarmScheduler {
                 }
             }
             val builder = NotificationCompat.Builder(context, CHANNEL_CARETAKER)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_goldencare)
                 .setContentTitle("Missed Dose Alert: $medName")
                 .setContentText(bodyText)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
@@ -370,8 +370,8 @@ object CareDoseAlarmScheduler {
 
             try {
                 NotificationManagerCompat.from(context).notify(notifId, builder.build())
-            } catch (se: SecurityException) {
-                Log.w("CareDoseAlarm", "Notification permission missing", se)
+            } catch (e: Exception) {
+                Log.w("CareDoseAlarm", "Unable to post caretaker notification", e)
             }
         }
 

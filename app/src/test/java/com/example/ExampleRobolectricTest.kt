@@ -25,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [35])
 class ExampleRobolectricTest {
 
     @Test
@@ -141,6 +141,17 @@ class ExampleRobolectricTest {
             assertEquals(DoseStatus.TAKEN.name, source.observeDoseLogs(LOCAL_GUEST_UID).first().first().status)
         } finally {
             db.close()
+        }
+    }
+
+    @Test
+    fun `main activity launches and enters offline mode cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.example.auth.GuestSessionPrefs.setGuestMode(context, false)
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals("Goldencare", activity.title)
+            }
         }
     }
 }
